@@ -37,12 +37,12 @@ const maxResponseBytes = 4096
 
 // Prompt is the question asked once the results file has been saved. The
 // default answer is "no": only an explicit yes publishes the file.
-const Prompt = "Upload the saved results to paste.rs and get a shareable link? [y/N]: "
+const Prompt = "Upload the saved results to a paste service and get a shareable link? [y/N]: "
 
 // RetryPrompt is the question asked when an upload attempt failed. Like Prompt
 // it defaults to "no", so a failed run never loops unless the user asks for
 // another attempt explicitly.
-const RetryPrompt = "Upload failed. Retry uploading to paste.rs? [y/N]: "
+const RetryPrompt = "Upload failed. Retry uploading? [y/N]: "
 
 // IsAffirmative reports whether an answer to Prompt means yes. The check is
 // case-insensitive and whitespace-tolerant, so y, Y, yes, YES and Yes all

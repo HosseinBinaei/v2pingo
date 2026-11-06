@@ -52,7 +52,7 @@ func main() {
 	var subFlags stringSliceFlag
 	flag.Var(&subFlags, "sub", "Custom subscription URL (repeatable or comma-separated)")
 	tuiFlag := flag.Bool("tui", true, "Launch interactive terminal UI")
-	pasteFlag := flag.Bool("paste", true, "Ask whether to upload the saved results file to paste.rs")
+	pasteFlag := flag.Bool("paste", true, "Ask whether to upload the saved results file to a paste service")
 	pasteURLFlag := flag.String("paste-url", paste.DefaultEndpoint, "Paste service endpoint used by -paste (a custom endpoint disables the built-in fallback services)")
 	cacheFlag := flag.Bool("cache", true, "Ask whether to reuse the cached subscription files (false disables the cache)")
 	cacheDirFlag := flag.String("cache-dir", subscription.DefaultCacheDir, "Directory that keeps the fetched subscription files")
@@ -129,7 +129,8 @@ func main() {
 	}
 
 	// The cache question is asked once, before any source is fetched, so the run
-	// either reuses the files of a previous run or refreshes them from GitHub.
+	// either reuses the files of a previous run or refreshes them from their
+	// source links.
 	mode := resolveFetchMode(reader, cacheDir)
 
 	fmt.Printf("Fetching subscriptions from %d sources...\n", len(subURLs))
@@ -218,8 +219,8 @@ func resolveCacheDir(dir string, enabled bool) string {
 // An empty cacheDir (the cache disabled with -cache=false) always downloads the
 // sources; otherwise the question is asked only when the cache directory already
 // holds at least one source — without a cache a download is the only option — and
-// only an explicit y / yes refreshes the sources from GitHub, while Enter and
-// every other answer reuses the cached files.
+// only an explicit y / yes refreshes the sources from their source links,
+// while Enter and every other answer reuses the cached files.
 func resolveFetchMode(reader *bufio.Reader, cacheDir string) subscription.FetchMode {
 	if cacheDir == "" {
 		return subscription.FetchNetwork

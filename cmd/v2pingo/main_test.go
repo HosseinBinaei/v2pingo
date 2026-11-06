@@ -253,7 +253,7 @@ func TestCLIIntegrationPastesResults(t *testing.T) {
 	}
 	outStr := string(out)
 
-	if !strings.Contains(outStr, "Upload the saved results to paste.rs") {
+	if !strings.Contains(outStr, "Upload the saved results to a paste service") {
 		t.Errorf("expected the paste confirmation prompt, got:\n%s", outStr)
 	}
 	if !strings.Contains(outStr, "Paste link: https://paste.rs/xyz789") {
@@ -423,7 +423,7 @@ func TestCLIIntegrationPasteRetryAfterFailure(t *testing.T) {
 	if !strings.Contains(outStr, "failed to upload results file") {
 		t.Errorf("expected the first upload failure to be reported, got:\n%s", outStr)
 	}
-	if !strings.Contains(outStr, "Retry uploading to paste.rs") {
+	if !strings.Contains(outStr, "Retry uploading") {
 		t.Errorf("expected the retry question after the failure, got:\n%s", outStr)
 	}
 	if !strings.Contains(outStr, "Paste link: https://paste.rs/retry123") {
@@ -472,7 +472,7 @@ func TestCLIIntegrationPasteRetryDeclined(t *testing.T) {
 	}
 	outStr := string(out)
 
-	if !strings.Contains(outStr, "Retry uploading to paste.rs") {
+	if !strings.Contains(outStr, "Retry uploading") {
 		t.Errorf("expected the retry question after the failure, got:\n%s", outStr)
 	}
 	if !strings.Contains(outStr, "Giving up on paste upload") {
@@ -489,8 +489,8 @@ func TestCLIIntegrationPasteRetryDeclined(t *testing.T) {
 }
 
 // TestResolveFetchMode covers the cache question: a disabled cache and an empty
-// cache directory download the sources, an explicit y refreshes them from GitHub,
-// and every other answer reuses the cached files.
+// cache directory download the sources, an explicit y refreshes them from their
+// source links, and every other answer reuses the cached files.
 func TestResolveFetchMode(t *testing.T) {
 	if mode := resolveFetchMode(bufio.NewReader(strings.NewReader("y\n")), ""); mode != subscription.FetchNetwork {
 		t.Errorf("a disabled cache must download the sources, got mode %v", mode)
@@ -508,7 +508,7 @@ func TestResolveFetchMode(t *testing.T) {
 	}
 
 	if mode := resolveFetchMode(bufio.NewReader(strings.NewReader("y\n")), cacheDir); mode != subscription.FetchNetwork {
-		t.Errorf("answering yes must refresh the sources from GitHub, got mode %v", mode)
+		t.Errorf("answering yes must refresh the sources from their links, got mode %v", mode)
 	}
 	for _, answer := range []string{"", "n\n", "x\n", "\n"} {
 		if mode := resolveFetchMode(bufio.NewReader(strings.NewReader(answer)), cacheDir); mode != subscription.FetchCache {
@@ -534,8 +534,8 @@ func TestResolveCacheDir(t *testing.T) {
 
 // TestCLIIntegrationSubscriptionCache covers the source cache end to end: the
 // first run downloads the sources and caches them, a later run reuses the cached
-// copy without contacting the source, and answering yes refreshes GitHub copies
-// and replaces the cached payload.
+// copy without contacting the source, and answering yes re-downloads the source
+// links and replaces the cached payload.
 func TestCLIIntegrationSubscriptionCache(t *testing.T) {
 	var mu sync.Mutex
 	payload := "vless://00000000-0000-0000-0000-000000000000@127.0.0.1:1080?type=tcp#CachedOne\n"

@@ -95,9 +95,9 @@
 - **خواندن محدود پاسخ:** هر تست فقط حدود ۴ کیلوبایت اول بدنهٔ پاسخ را می‌خواند؛ بنابراین تأخیر
   گزارش‌شده معادل handshake به‌علاوهٔ زمان تا اولین بایت‌هاست، نه دانلود کامل صفحه.
 - **خروجی قابل اشتراک‌گذاری (اختیاری):**
-  - پس از نوشته‌شدن فایل نتایج، ابزار می‌پرسد که آن را در [paste.rs](https://paste.rs) بارگذاری
-    کند یا نه؛ پاسخ `y` / `yes` آن را بارگذاری کرده و لینک را چاپ می‌کند و هر پاسخ دیگری فایل
-    محلی را حفظ می‌کند.
+  - پس از نوشته‌شدن فایل نتایج، ابزار می‌پرسد که آن را در یکی از سرویس‌های paste (به‌طور
+    پیش‌فرض paste.rs) بارگذاری کند یا نه؛ پاسخ `y` / `yes` آن را بارگذاری کرده و لینک را چاپ
+    می‌کند و هر پاسخ دیگری فایل محلی را حفظ می‌کند.
   - جایگزین خودکار: اگر paste.rs شکست بخورد (خطای HTTP، timeout، مشکل DNS/TLS یا هر مشکل
     اتصالی)، همان فایل به‌ترتیب روی [paste.c-net.org](https://paste.c-net.org/) و سپس
     [dpaste.org](https://dpaste.org/) امتحان می‌شود و اولین لینک موفق چاپ می‌گردد.
@@ -363,7 +363,7 @@ go install ./cmd/v2pingo
 
 ```text
 Saved 42 HTTP 2xx configuration(s) to results/results_20261009_183039.md
-Upload the saved results to paste.rs and get a shareable link? [y/N]: y
+Upload the saved results to a paste service and get a shareable link? [y/N]: y
 Paste link: https://paste.rs/AbCdE
 ```
 
@@ -375,7 +375,7 @@ Enter یا اجرای غیرتعاملی) نتایج را محلی نگه می�
 
 ```text
 Warning: failed to upload results file: ...
-Upload failed. Retry uploading to paste.rs? [y/N]: y
+Upload failed. Retry uploading? [y/N]: y
 Paste link: https://paste.rs/AbCdE
 ```
 
@@ -459,7 +459,7 @@ No cached subscriptions; downloading fresh copies.
 
 ```text
 Cache: 13 file(s), newest 2026-10-15 09:12:44.
-Refresh subscriptions from GitHub? [y/N]:
+Refresh subscriptions from their source links? [y/N]:
 ```
 
 - پاسخ `y` / `yes`: همهٔ منابع دوباره دانلود و کش با محتوای جدید به‌روزرسانی می‌شود. نسخه‌های
@@ -623,7 +623,7 @@ Duration:      3m 42s
 
 ```text
 Saved 42 HTTP 2xx configuration(s) to results/results_20261009_183039.md
-Upload the saved results to paste.rs and get a shareable link? [y/N]: y
+Upload the saved results to a paste service and get a shareable link? [y/N]: y
 Paste link: https://paste.rs/AbCdE
 ```
 
@@ -675,8 +675,8 @@ sub-input.txt (هر آدرس در یک خط) + آدرس‌های سفارشی -s
  [گزارشگر و پاک‌سازی]    ──► پیشرفت زنده و خلاصهٔ نهایی
        │
        ▼
- [انتشار paste]          ──► در پاسخ «بله»: POST فایل results_*.md به paste.rs
-       │                    (جایگزین‌ها: paste.c-net.org، dpaste.org) و چاپ لینک
+ [انتشار paste]          ──► در پاسخ «بله»: POST فایل results_*.md به یک سرویس paste
+       │                    (پیش‌فرض paste.rs؛ سپس paste.c-net.org و dpaste.org) و چاپ لینک
 ```
 
 ---
@@ -686,7 +686,7 @@ sub-input.txt (هر آدرس در یک خط) + آدرس‌های سفارشی -s
 - فقط سابسکریپشن‌هایی را تست کنید که به آن‌ها اعتماد دارید. محتوای سابسکریپشن‌ها لیست‌های پروکسی
   شخص ثالث است.
 - فایل‌های `results/*.md` شامل لینک‌های پروکسی سالم **همراه با اعتبارنامه** هستند. در git نادیده
-  گرفته می‌شوند و محلی باقی می‌مانند، مگر آن‌که آگاهانه به پرسش بارگذاری paste.rs پاسخ `y` بدهید.
+  گرفته می‌شوند و محلی باقی می‌مانند، مگر آن‌که آگاهانه به پرسش بارگذاری paste پاسخ `y` بدهید.
 - لینک paste عمومی است. فقط زمانی بارگذاری کنید که قصد اشتراک‌گذاری آن اعتبارنامه‌ها را دارید.
 - لاگ‌ها هرگز رمز، UUID یا کلید Reality را چاپ نمی‌کنند؛ خروجی زنده فقط `host:port`، پروتکل و
   تأخیر را نشان می‌دهد.

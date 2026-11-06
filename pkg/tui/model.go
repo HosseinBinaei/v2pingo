@@ -733,7 +733,7 @@ func (m Model) shareLines() []string {
 	var lines []string
 	switch {
 	case m.pasteUploading:
-		lines = append(lines, accentStyle.Render("↑ Uploading to paste.rs..."))
+		lines = append(lines, accentStyle.Render("↑ Uploading results..."))
 	case m.pastePrompt && m.pasteRetry:
 		lines = append(lines, errStyle.Render("✖ "+m.pasteErr))
 		lines = append(lines, "", warnStyle.Render(paste.RetryPrompt)+dimStyle.Render("(y = retry · any other key = give up · q = quit)"))

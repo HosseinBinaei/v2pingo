@@ -97,9 +97,9 @@ concurrency and timeout controls.
   reported latency reflects the handshake plus time-to-first-bytes rather than a full page
   download.
 - **Opt-in shareable results:**
-  - Once the results file is written, the tool asks whether to upload it to
-    [paste.rs](https://paste.rs) — answering `y` / `yes` uploads it and prints the link, any
-    other answer simply keeps the local file.
+  - Once the results file is written, the tool asks whether to upload it to a paste
+    service (paste.rs by default) — answering `y` / `yes` uploads it and prints the link,
+    any other answer simply keeps the local file.
   - Automatic fallback: if paste.rs fails (HTTP error, timeout, DNS/TLS or any connectivity
     problem), the same file is tried against [paste.c-net.org](https://paste.c-net.org/) and
     then [dpaste.org](https://dpaste.org/), and the first successful link is printed.
@@ -366,7 +366,7 @@ Once the results file is saved, `v2pingo` asks before publishing anything:
 
 ```text
 Saved 42 HTTP 2xx configuration(s) to results/results_20261009_183039.md
-Upload the saved results to paste.rs and get a shareable link? [y/N]: y
+Upload the saved results to a paste service and get a shareable link? [y/N]: y
 Paste link: https://paste.rs/AbCdE
 ```
 
@@ -377,7 +377,7 @@ If the upload itself fails, the reason is printed and the tool asks again:
 
 ```text
 Warning: failed to upload results file: ...
-Upload failed. Retry uploading to paste.rs? [y/N]: y
+Upload failed. Retry uploading? [y/N]: y
 Paste link: https://paste.rs/AbCdE
 ```
 
@@ -462,7 +462,7 @@ Every later run shows what is available and asks:
 
 ```text
 Cache: 13 file(s), newest 2026-10-15 09:12:44.
-Refresh subscriptions from GitHub? [y/N]:
+Refresh subscriptions from their source links? [y/N]:
 ```
 
 - Answer `y` / `yes` to download every source again and refresh the cache with the new payloads.
@@ -629,7 +629,7 @@ Duration:      3m 42s
 
 ```text
 Saved 42 HTTP 2xx configuration(s) to results/results_20261009_183039.md
-Upload the saved results to paste.rs and get a shareable link? [y/N]: y
+Upload the saved results to a paste service and get a shareable link? [y/N]: y
 Paste link: https://paste.rs/AbCdE
 ```
 
@@ -682,8 +682,8 @@ sub-input.txt (one URL per line) + custom -sub URLs
  [Reporter & Sanitizer]  ──► Live progress & final summary
        │
        ▼
- [Paste Publisher]       ──► On "yes": POST results_*.md to paste.rs
-       │                     (fallbacks: paste.c-net.org, dpaste.org), print the link
+ [Paste Publisher]       ──► On "yes": POST results_*.md to a paste service
+       │                     (paste.rs → paste.c-net.org → dpaste.org), print the link
 ```
 
 ---
@@ -692,7 +692,7 @@ sub-input.txt (one URL per line) + custom -sub URLs
 
 - Test only subscriptions you trust. Subscription payloads are third-party proxy lists.
 - `results/*.md` files contain working proxy share links **with credentials included**. They are
-  git-ignored and stay local unless you explicitly answer `y` to the paste.rs upload prompt.
+  git-ignored and stay local unless you explicitly answer `y` to the paste upload prompt.
 - The paste link is public. Only upload when you intend to share those credentials.
 - Logs never print passwords, UUIDs or Reality keys; live output shows only `host:port`,
   protocol and latency.
