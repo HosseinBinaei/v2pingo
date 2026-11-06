@@ -500,7 +500,7 @@ Refresh subscriptions from GitHub? [y/N]:
 | `-sub` | `string` | *(empty)* | Custom subscription URL(s) (repeatable or comma-separated). |
 | `-cache` | `bool` | `true` | Ask whether to reuse the cached subscription files; `false` disables the cache and always downloads fresh copies. |
 | `-cache-dir` | `string` | `cache` | Directory that keeps the fetched subscription files. |
-| `-types` | `string` | *(empty)* | Comma-separated config types to test (`vmess, vless, trojan, ss, socks, hysteria2, wireguard`; aliases `ss/socks5/hy2/wg` accepted). Empty tests everything and asks on the TUI type-filter screen; a value skips that screen and filters right after the fetch. |
+| `-types` | `string` | *(empty)* | Comma-separated config types to test (`vmess`, `vless`, `trojan`, `shadowsocks`/`ss`, `socks`/`socks5`, `hysteria2`/`hy2`, `wireguard`/`wg`). Empty tests everything and asks on the TUI type-filter screen; a value skips that screen and filters right after the fetch. |
 | `-v`, `-verbose` | `bool` | `false` | Enable verbose output (prints failed tests). |
 | `-version` | — | — | Print the version (`dev` for plain `go build` outputs, the release tag for release binaries) and exit. |
 | `-paste` | `bool` | `true` | Ask whether to upload the saved results file to the paste service (`false` never asks). |
@@ -539,6 +539,8 @@ UI when stdout is a terminal (`-tui=true`):
 
 - The cache question is asked first in the terminal, then a form opens showing where the sources
   come from (`sources: cached files in cache` or `sources: fresh download from the subscription URLs`).
+- When the background update check finds a newer release, the same one-line notice is shown at the
+  top of the setup screen instead of being printed.
 - Fill in target URL, concurrency (1–200), timeout, subscriptions, then run. Live progress, the
   summary, the results-file path and the optional paste upload are all shown on the done screen
   (`y` = upload/retry, any other key = skip/give up).
