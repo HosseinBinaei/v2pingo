@@ -56,7 +56,8 @@ concurrency and timeout controls.
   - **SOCKS:** `socks://` and `socks5://` links with plain, base64 and legacy
     fully-encoded userinfo. Bare `ip:port` entries (no scheme, IPv4 or bracketed
     IPv6) carry no protocol information and are treated as unauthenticated
-    SOCKS5 proxies.
+    SOCKS5 proxies; they are written back to the results file in the canonical
+    `socks5://ip:port` form.
   - **Hysteria2:** `hysteria2://` and `hy2://` links with URI parameters (`sni`, `insecure`,
     `obfs`/`obfs-password`, `pinSHA256`, `up`/`down`) and port hopping (`mport`, multi-port
     authority).

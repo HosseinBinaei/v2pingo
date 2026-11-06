@@ -62,7 +62,9 @@ func parseSOCKS(rawLink string, index int) (*types.ProxyConfig, error) {
 
 // parseBareSOCKS converts a bare "ip:port" address — a subscription entry
 // that carries no protocol information — into an unauthenticated SOCKS5
-// proxy. IsBareAddress defines the accepted grammar.
+// proxy. IsBareAddress defines the accepted grammar. The config's RawLink is
+// normalized to the canonical "socks5://ip:port" share-link form, matching
+// dedupKey, so results files never contain scheme-less addresses.
 func parseBareSOCKS(rawLink string, index int) (*types.ProxyConfig, error) {
 	host, portText, err := net.SplitHostPort(rawLink)
 	if err != nil {
@@ -72,7 +74,7 @@ func parseBareSOCKS(rawLink string, index int) (*types.ProxyConfig, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid port in bare address: %w", err)
 	}
-	return newSOCKSConfig(index, rawLink, host, port, "", ""), nil
+	return newSOCKSConfig(index, "socks5://"+rawLink, host, port, "", ""), nil
 }
 
 // newSOCKSConfig builds the sing-box SOCKS5 outbound shared by every SOCKS

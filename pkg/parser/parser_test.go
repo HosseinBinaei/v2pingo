@@ -476,8 +476,8 @@ func TestParseBareAddressAsSOCKS(t *testing.T) {
 			if cfg.Host != tt.wantHost || cfg.Port != tt.wantPort {
 				t.Errorf("Host/Port mismatch: %s:%d, want %s:%d", cfg.Host, cfg.Port, tt.wantHost, tt.wantPort)
 			}
-			if cfg.RawLink != strings.TrimSpace(tt.raw) {
-				t.Errorf("RawLink mismatch: %q, want %q", cfg.RawLink, strings.TrimSpace(tt.raw))
+			if cfg.RawLink != "socks5://"+strings.TrimSpace(tt.raw) {
+				t.Errorf("RawLink mismatch: %q, want %q", cfg.RawLink, "socks5://"+strings.TrimSpace(tt.raw))
 			}
 
 			socksOpt, ok := cfg.Options.Options.(*option.SOCKSOutboundOptions)
@@ -557,6 +557,9 @@ func TestDeduplicateConfigsBareAddresses(t *testing.T) {
 	}
 	if configs[0].Index != 1 || configs[0].Host != "1.2.3.4" || configs[0].Port != 1080 {
 		t.Errorf("bare address config mismatch: index=%d %s:%d", configs[0].Index, configs[0].Host, configs[0].Port)
+	}
+	if configs[0].RawLink != "socks5://1.2.3.4:1080" {
+		t.Errorf("bare address RawLink should be normalized to the socks5 scheme, got %q", configs[0].RawLink)
 	}
 	if configs[2].RawLink != "socks5://user:pass@1.2.3.4:1080#ExplicitSOCKS" {
 		t.Errorf("explicit socks5 link should stay distinct from the bare address, got %q", configs[2].RawLink)
