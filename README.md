@@ -27,7 +27,7 @@ concurrency and timeout controls.
 - [Subscription List File (`sub-input.txt`)](#subscription-list-file-sub-inputtxt)
 - [Subscription Cache (`cache/`)](#subscription-cache-cache)
 - [CLI Options](#cli-options)
-- [Choosing Workers & Timeout (Tuning)](#choosing-workers--timeout-tuning)
+- [Workers & Timeout](#workers--timeout)
 - [Terminal UI (TUI)](#terminal-ui-tui)
 - [Batch Size, Batched Runs & Resume](#batch-size-batched-runs--resume)
 - [Output Examples](#output-examples)
@@ -45,8 +45,18 @@ concurrency and timeout controls.
 - **In-process sing-box core:** direct in-memory dialing (`DialContext`) with **zero local
   proxy listening ports** (`127.0.0.1:XXXX`), so there is no local port exhaustion and no
   firewall interference.
-- **Two-phase testing:** a cheap raw **TCP precheck** eliminates dead nodes first, and only
-  reachable nodes pay the full end-to-end HTTP cost.
+- **Two-phase testing with quality metrics:** a cheap raw **TCP precheck** (with one short retry
+  for flaky paths) eliminates dead nodes first; reachable nodes then run **multiple HTTP probes**
+  (default 3) to measure success rate, p50/p95/min/max latency, TTFB and jitter. A node counts as healthy
+  only when at least one probe returns HTTP **2xx** *and* its success rate meets the threshold
+  (default 50%, i.e. a majority: 2 of 3 probes). Flaky nodes are reported separately and are never saved.
+- **Optional throughput measurement:** healthy nodes can also be measured for download and upload
+  throughput. When the target is a Cloudflare URL the Cloudflare speed endpoints are selected
+  automatically; `-speed-down-url` / `-speed-up-url` override them for other targets, and
+  `-speed=false` disables the extra step. This exposes upload bottlenecks that a single GET hides.
+- **Sanitized detailed report:** every run writes a sidecar `results_*.md.details.md` table with
+  per-node quality, probe counts, p50/p95/min/max latency, TTFB, jitter, HTTP status, throughput
+  and failure reason — without any credentials or share links.
 - **Multiple protocol support:**
   - **VLESS:** TCP, WebSocket, gRPC, TLS, Reality (`pbk`, `sid`, `fp`), and Vision flow
     (`xtls-rprx-vision`).
@@ -77,9 +87,10 @@ concurrency and timeout controls.
   - Resilient fetching: a failed source emits a warning without aborting the run, and a failed
     refresh keeps the cached copy of that source.
 - **Controlled concurrency & timeouts:**
-  - Fixed worker pool (default: `20` concurrent workers).
-  - Strict per-test context timeouts (default: `15s`) covering handshake, connection setup and
-    the HTTP GET request.
+  - Fixed worker pool (default: `200` concurrent workers).
+  - Strict per-config context timeouts (default: `30s`) covering the handshake, connection setup
+    and all health probes of that config (the budget is split fairly across probes so one hanging
+    request cannot starve the rest). Speed tests use their own `-speed-timeout` (default `8s`).
   - Safe resource cleanup (`defer` for box instances, transports, idle connections and HTTP
     bodies).
 - **Clean, sanitized output:**
@@ -93,9 +104,9 @@ concurrency and timeout controls.
   be fed straight back into a v2rayN / sing-box client.
 - **Hardened fetching:** subscription downloads send a `v2rayN/6.0` User-Agent, which avoids some
   host-based blocks.
-- **Bounded response read:** each test reads only the first ~4 KB of the response body, so the
-  reported latency reflects the handshake plus time-to-first-bytes rather than a full page
-  download.
+- **Bounded response read:** each health probe reads only the first ~4 KB of the response body, so
+  the reported latency reflects the handshake plus time-to-first-bytes rather than a full page
+  download; the speed test reads its own bounded payload separately.
 - **Opt-in shareable results:**
   - Once the results file is written, the tool asks whether to upload it to a paste
     service (paste.rs by default) — answering `y` / `yes` uploads it and prints the link,
@@ -149,8 +160,10 @@ subscription list [`sub-input.txt`](sub-input.txt) is also attached to the relea
 file, so you can read or update it without unpacking an archive.
 
 Download the archive for your platform, extract it and run the `v2pingo` binary — no runtime
-dependencies are needed (the binaries are fully static). Because `sub-input.txt` sits beside the
-binary after extraction, the default subscriptions are picked up automatically.
+dependencies are needed (the binaries are fully static). Release builds include the `with_quic`
+and `with_utls` tags, so Hysteria2 (QUIC) and VLESS/Trojan Reality (uTLS) work out of the box.
+Because `sub-input.txt` sits beside the binary after extraction, the default subscriptions are
+picked up automatically.
 
 **Checking your version:** run `v2pingo -version` to print the release version the binary was
 built from. At startup the program also compares its version with the newest GitHub release in
@@ -175,7 +188,7 @@ git push origin v1.0.0
 ```powershell
 git clone https://github.com/HosseinBinaei/v2pingo.git
 cd v2pingo
-go build -o v2pingo.exe ./cmd/v2pingo
+go build -tags "with_quic,with_utls" -o v2pingo.exe ./cmd/v2pingo
 ```
 
 3. Run it:
@@ -213,7 +226,7 @@ export PATH=$PATH:/usr/local/go/bin
 ```bash
 git clone https://github.com/HosseinBinaei/v2pingo.git
 cd v2pingo
-go build -o v2pingo ./cmd/v2pingo
+go build -tags "with_quic,with_utls" -o v2pingo ./cmd/v2pingo
 ```
 
 3. Run it:
@@ -236,7 +249,7 @@ brew install go
 ```bash
 git clone https://github.com/HosseinBinaei/v2pingo.git
 cd v2pingo
-go build -o v2pingo ./cmd/v2pingo
+go build -tags "with_quic,with_utls" -o v2pingo ./cmd/v2pingo
 ```
 
 3. Run it:
@@ -266,36 +279,38 @@ Bash / macOS / Linux:
 
 ```bash
 # Windows executable from Linux/macOS
-GOOS=windows GOARCH=amd64 go build -o v2pingo.exe ./cmd/v2pingo
+GOOS=windows GOARCH=amd64 go build -tags "with_quic,with_utls" -o v2pingo.exe ./cmd/v2pingo
 
 # Linux ARM64 (e.g. Raspberry Pi / ARM server)
-GOOS=linux GOARCH=arm64 go build -o v2pingo-arm64 ./cmd/v2pingo
+GOOS=linux GOARCH=arm64 go build -tags "with_quic,with_utls" -o v2pingo-arm64 ./cmd/v2pingo
 
 # macOS Apple Silicon
-GOOS=darwin GOARCH=arm64 go build -o v2pingo-darwin-arm64 ./cmd/v2pingo
+GOOS=darwin GOARCH=arm64 go build -tags "with_quic,with_utls" -o v2pingo-darwin-arm64 ./cmd/v2pingo
 ```
 
 PowerShell (Windows):
 
 ```powershell
 # Linux executable from Windows
-$env:GOOS="linux"; $env:GOARCH="amd64"; go build -o v2pingo ./cmd/v2pingo
+$env:GOOS="linux"; $env:GOARCH="amd64"; go build -tags "with_quic,with_utls" -o v2pingo ./cmd/v2pingo
 
 # Build every desktop target at once
 $env:CGO_ENABLED="0"
 foreach ($t in @(@("windows","amd64"),@("linux","amd64"),@("linux","arm64"),@("darwin","arm64"))) {
   $env:GOOS=$t[0]; $env:GOARCH=$t[1]
   $ext = if ($t[0] -eq "windows") { ".exe" } else { "" }
-  go build -o "v2pingo-$($t[0])-$($t[1])$ext" ./cmd/v2pingo
+  go build -tags "with_quic,with_utls" -o "v2pingo-$($t[0])-$($t[1])$ext" ./cmd/v2pingo
 }
 ```
 
 ### Build from source (any OS)
 
-Use `go install` to place the binary in your `GOBIN` (`$HOME/go/bin` by default):
+All source builds must include the `with_quic` and `with_utls` tags, otherwise sing-box
+disables Hysteria2 (QUIC) and VLESS/Trojan Reality (uTLS) at runtime and those configs show
+up as `core-error`. Use `go install` to place the binary in your `GOBIN` (`$HOME/go/bin` by default):
 
 ```bash
-go install ./cmd/v2pingo
+go install -tags "with_quic,with_utls" ./cmd/v2pingo
 ```
 
 ---
@@ -308,7 +323,7 @@ Run the tool from the directory that contains `sub-input.txt`, so the subscripti
 ### 1. Default run
 
 Reads the subscription URLs listed in `sub-input.txt`, extracts all supported configurations,
-deduplicates them, and tests against `https://cloudflare.com` with 20 workers:
+deduplicates them, and tests against `https://cloudflare.com` with 200 workers:
 
 ```bash
 # Linux / macOS
@@ -323,10 +338,10 @@ copies cached in `cache/` — see [Subscription Cache](#subscription-cache-cache
 
 ### 2. Custom target URL & concurrency
 
-Test against Google with 30 concurrent workers and a 10-second timeout:
+Test against Google with 200 concurrent workers and a 10-second timeout:
 
 ```bash
-./v2pingo -url https://www.google.com/generate_204 -c 30 -timeout 10s
+./v2pingo -url https://www.google.com/generate_204 -c 200 -timeout 10s
 ```
 
 ### 3. Custom subscriptions
@@ -416,16 +431,30 @@ Each configuration is tested in two phases to avoid paying the full sing-box set
 every dead node:
 
 1. **Phase 1 — TCP precheck.** A cheap raw TCP dial to the proxy's own `host:port` (capped at
-   2 seconds, or the test timeout, whichever is smaller). Nodes that cannot even accept a TCP
-   connection fail fast here, before any sing-box instance or HTTP request is created.
-   UDP-based transports (**WireGuard**, **Hysteria2**) never complete a TCP handshake and are
-   skipped straight to phase 2.
-2. **Phase 2 — end-to-end HTTP.** An ephemeral in-process sing-box `Box` is created with a
-   single outbound (or WireGuard endpoint), an `http.Client` is routed through that
-   outbound's `DialContext`, and a real `GET` request is sent to the target URL. The measured
-   latency is the true HTTP round-trip time.
+   2 seconds total, or the test timeout, whichever is smaller). On a lossy path a single SYN can
+   drop, so the precheck makes two short attempts within that same budget. Nodes that cannot even
+   accept a TCP connection fail fast here, before any sing-box instance or HTTP request is
+   created. UDP-based transports (**WireGuard**, **Hysteria2**) and local **direct** outbounds
+   never need a TCP precheck and are skipped straight to phase 2.
+2. **Phase 2 — end-to-end HTTP probes.** An ephemeral in-process sing-box `Box` is created once
+   with a single outbound (or WireGuard endpoint), an `http.Client` is routed through that
+   outbound's `DialContext` with keep-alives disabled, and independent `GET` requests are sent to
+   the target URL (default **3**, `-attempts`). Every probe must return an HTTP **2xx** status to
+   count as successful; a non-2xx response, timeout, TLS/DNS error or body-read failure is a
+   failed probe. The result records:
+   - `attempts`, successful probe count and success rate;
+   - p50, p95, min/max latency, median TTFB and jitter (standard deviation);
+   - quality: `healthy`, `flaky`, `dead`, `core-error` (sing-box rejected the config) or
+     `unreachable` (TCP precheck failed);
+   - optional download/upload throughput for healthy nodes, using the Cloudflare speed endpoints
+     automatically when `-url` points at `cloudflare.com`, or explicit
+     `-speed-down-url` / `-speed-up-url` values.
 
-A configuration is only saved when it returns an HTTP **2xx** status code.
+A configuration is saved only when it is **healthy**: at least one probe returned HTTP 2xx and
+the success rate is at least `-min-success` (default `0.5`). With the default 3 probes this means
+a majority (2/3) must succeed; use `-min-success 0.8` if you require all 3 (3/3). A sidecar detailed report
+(`results_*.md.details.md`, credentials excluded) records every result including flaky and
+failed nodes, while `results_*.md` keeps only the raw healthy share links.
 
 ---
 
@@ -491,8 +520,16 @@ Refresh subscriptions from their source links? [y/N]:
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `-url` | `string` | `https://cloudflare.com` | Target test URL for end-to-end HTTP GET verification. |
-| `-c` | `int` | `20` | Concurrency level (number of worker goroutines). |
-| `-timeout` | `duration` | `15s` | Timeout for each proxy configuration test. |
+| `-c` | `int` | `200` | Concurrency level (1–200 worker goroutines; default 200). |
+| `-timeout` | `duration` | `30s` | Total timeout budget per configuration for all health probes. |
+| `-attempts` | `int` | `3` | HTTP probe attempts per configuration (1–10) used for success rate, percentiles and jitter. |
+| `-min-success` | `float` | `0.5` | Minimum fraction of 2xx probes (0–1) required for a config to count as healthy and be saved. |
+| `-speed` | `bool` | `true` | Measure download/upload throughput for healthy configs; uses Cloudflare speed endpoints automatically when `-url` is a Cloudflare host. |
+| `-speed-timeout` | `duration` | `8s` | Timeout for each download/upload speed measurement. |
+| `-speed-down-url` | `string` | *(empty)* | Download speed-test URL override; empty auto-selects for Cloudflare targets and skips for other targets. |
+| `-speed-up-url` | `string` | *(empty)* | Upload speed-test URL override; empty auto-selects for Cloudflare targets and skips for other targets. |
+| `-speed-down-bytes` | `int64` | `1048576` | Maximum bytes to download for the speed test. |
+| `-speed-up-bytes` | `int64` | `262144` | Upload payload size in bytes for the speed test. |
 | `-batch` | `int` | `5000` | Configs parsed/tested per batch (bounds RAM; results are appended incrementally). |
 | `-tui` | `bool` | `true` | Launch interactive terminal UI when stdout is a TTY; use `-tui=false` to force plain CLI mode. |
 | `-default-subs` | `bool` | `true` | Include the subscription URLs listed in the subscription file. |
@@ -508,27 +545,15 @@ Refresh subscriptions from their source links? [y/N]:
 
 ---
 
-## Choosing Workers & Timeout (Tuning)
+## Workers & Timeout
 
-`-c` sets how many configurations are tested at once and `-timeout` how long a single test may
-take. Bigger is not better — both values trade accuracy for speed.
-
-> **Important — do not push concurrency too high.** Although `-c` accepts up to 200 (and the
-> default is `20`), testing **more than ~10 configurations concurrently rarely improves results
-> and usually makes them worse**. Most ISPs/operators — and many home or office routers —
-> rate-limit or throttle a burst of simultaneous TLS/QUIC handshakes to many different servers,
-> so extra connections start timing out and configurations that are actually fine get recorded
-> as failures. **Keep `-c` at or below about 10 for trustworthy results.** Only raise it toward
-> the default `20` on a fast, unthrottled connection where you care more about speed than
-> precision (e.g. a second pass over the already-filtered healthy nodes).
-
-> **Tune for your own operator & system.** The best worker count and timeout are not the same
-> on every network — your operator's throttling behavior, your machine's CPU/RAM, and your
-> local network conditions all matter. **Test on your own setup before relying on the numbers
-> below:** start from a conservative value (e.g. `-c 5`), run a small batch, and raise `-c`
-> gradually while watching whether successes drop or false failures increase. Too many workers
-> can sometimes produce *worse* results (more timeouts, more false failures), so the best value
-> for you is the highest concurrency that still yields stable, accurate results.
+- `-c` sets how many configurations are tested concurrently. The default is `200` (the maximum
+  allowed; valid range `1`–`200`). Use a lower value only if you explicitly want to cap resource
+  usage on a small machine.
+- `-timeout` is the total time budget for all health probes of one configuration. The default is
+  `30s`; with the default 3 probes the remaining budget is divided fairly, so the first probe gets
+  about 10 seconds and fast probes leave more time for the remaining ones. Speed tests use their
+  own `-speed-timeout` (default `8s`).
 
 ---
 
@@ -541,9 +566,11 @@ UI when stdout is a terminal (`-tui=true`):
   come from (`sources: cached files in cache` or `sources: fresh download from the subscription URLs`).
 - When the background update check finds a newer release, the same one-line notice is shown at the
   top of the setup screen instead of being printed.
-- Fill in target URL, concurrency (1–200), timeout, subscriptions, then run. Live progress, the
-  summary, the results-file path and the optional paste upload are all shown on the done screen
-  (`y` = upload/retry, any other key = skip/give up).
+- Fill in target URL, concurrency (1–200, default 200), timeout, subscriptions, then run. Live
+  progress, the summary, the results-file path and the optional paste upload are all shown on the
+  done screen (`y` = upload/retry, any other key = skip/give up).
+- Test-quality settings such as `-attempts`, `-min-success`, `-speed` and the speed overrides are
+  supplied as CLI flags and applied to TUI runs; they do not have separate form fields.
 - After Enter, the sources are fetched and a **Type Filter** screen lists every config type
   actually present with its count (all pre-checked). Toggle types with `space`, flip all with
   `a`, and press `Enter` to test only the selected types — unselected types are never parsed
@@ -554,7 +581,7 @@ Force non-interactive CLI mode (CI, scripts, piping) with:
 
 ```bash
 ./v2pingo -tui=false
-./v2pingo -tui=false -paste=false -cache=false -c 20
+./v2pingo -tui=false -paste=false -cache=false -c 200
 ```
 
 ---
@@ -591,6 +618,9 @@ Change it with `-batch <N>`:
   `results/results_YYYYMMDD_HHMMSS.md`.
 - A sidecar checkpoint file (`results_...md.checkpoint`) records completed batches so an
   interrupted run (`Ctrl+C`) can resume without re-testing finished batches.
+- A sidecar detailed report (`results_...md.details.md`) records every result's probes,
+  latency percentiles/TTFB/jitter, throughput and error text — already sanitized, with no
+  share links or credentials.
 - `cache/`, `results/` and checkpoint files are git-ignored and safe to delete at any time.
 
 ---
@@ -600,14 +630,16 @@ Change it with `-batch <N>`:
 ### Live testing output
 
 ```text
-[✓ SUCCESS] [#14] [vless] 104.21.58.12:443 - 182ms (HTTP 200)
-[✓ SUCCESS] [#28] [trojan] sg.proxy-node.net:443 - 245ms (HTTP 200)
-[✓ SUCCESS] [#35] [vmess] us-east.server.org:80 - 310ms (HTTP 204)
+[✓ SUCCESS] [#14] [vless] 104.21.58.12:443 - 182ms (HTTP 200) [3/3 probes (100%), p95 280ms, jitter 35ms; DL 12.40 Mbps; UP 1.80 Mbps]
+[✓ SUCCESS] [#28] [trojan] sg.proxy-node.net:443 - 245ms (HTTP 200) [3/3 probes (100%), p95 310ms, jitter 40ms; DL 8.20 Mbps; UP 0.95 Mbps]
+[✓ SUCCESS] [#35] [vmess] us-east.server.org:80 - 310ms (HTTP 204) [3/3 probes (100%), p95 390ms, jitter 50ms]
 ```
 
-With `-v` enabled, failures are displayed with sanitized reasons:
+Flaky nodes (some 2xx probes but below the threshold) are shown as a distinct category even
+without `-v`; with `-v` enabled, failures are displayed with sanitized reasons:
 
 ```text
+[~ FLAKY] [#22] [shadowsocks] 203.0.113.9:19999 - flaky: 1/3 HTTP 2xx probes succeeded (33%, required 50%); last error: ...
 [✗ FAILED] [#15] [vless] 198.51.100.2:443 - precheck: context deadline exceeded
 ```
 
@@ -623,6 +655,14 @@ Success:        185
 Failed:        2295
 Duration:      3m 42s
 ==================================================
+Quality breakdown:
+  Healthy:       185
+  Flaky:         64
+  Dead:          1309
+  Core errors:   12
+  Unreachable:   910
+  Saved links:   185
+Detailed report: results/results_20261009_183039.md.details.md
 ```
 
 ### Paste upload (opt-in)
@@ -643,10 +683,11 @@ line.
 
 ## Running Tests
 
-Run the full Go unit and integration test suite:
+Run the full Go unit and integration test suite with the same build tags used by CI and the
+release builds:
 
 ```bash
-go test ./...
+go test -tags "with_quic,with_utls" ./...
 ```
 
 Parser/subscription/reporter/paste unit tests run in a few seconds. The `cmd/v2pingo`
@@ -654,8 +695,8 @@ integration tests build a temporary binary and spin up local mock servers (inclu
 SOCKS5 server), so give them a generous timeout on first run:
 
 ```bash
-go test -timeout 120s ./cmd/v2pingo/ -v
-go vet ./...
+go test -tags "with_quic,with_utls" -timeout 120s ./cmd/v2pingo/ -v
+go vet -tags "with_quic,with_utls" ./...
 ```
 
 ---
@@ -695,7 +736,8 @@ sub-input.txt (one URL per line) + custom -sub URLs
   git-ignored and stay local unless you explicitly answer `y` to the paste upload prompt.
 - The paste link is public. Only upload when you intend to share those credentials.
 - Logs never print passwords, UUIDs or Reality keys; live output shows only `host:port`,
-  protocol and latency.
+  protocol, latency and aggregate quality/speed metrics. The `.details.md` sidecar also contains
+  only protocol, `host:port`, metrics and error text — never the share link or credentials.
 - Use `-paste=false` in scripts or on shared machines to guarantee nothing leaves the machine.
 
 ---
@@ -705,7 +747,8 @@ sub-input.txt (one URL per line) + custom -sub URLs
 Issues and pull requests are welcome:
 
 1. Fork the repo and create a feature branch.
-2. Run `go vet ./...` and `go test -timeout 120s ./...` (integration tests need the longer
+2. Run `go vet -tags "with_quic,with_utls" ./...` and
+   `go test -tags "with_quic,with_utls" -timeout 120s ./...` (integration tests need the longer
    timeout).
 3. Keep `sub-input.txt` edits minimal and explain why a source was added or removed.
 4. Do not commit `v2pingo.exe`, `cache/`, `results/`, `type-of-results/` or local subscription

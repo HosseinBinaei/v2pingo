@@ -24,7 +24,7 @@ func (c *Collector) OnResult(res types.TestResult) {
 	c.tested++
 	if res.Success {
 		c.success++
-		if res.StatusCode >= 200 && res.StatusCode < 300 && res.Config.RawLink != "" {
+		if res.Is2xx() && res.Config.RawLink != "" {
 			c.links = append(c.links, res.Config.RawLink)
 		}
 		return

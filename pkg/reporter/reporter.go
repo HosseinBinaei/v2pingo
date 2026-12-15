@@ -19,6 +19,10 @@ type Reporter struct {
 	testedCount          int
 	successCount         int
 	failCount            int
+	flakyCount           int
+	deadCount            int
+	coreErrorCount       int
+	unreachableCount     int
 	lastReportedProgress int
 	progressActive       bool
 	successfulLinks      []string
@@ -35,8 +39,17 @@ func NewReporter(totalConfigs int, verbose bool) *Reporter {
 
 // IsSavable reports whether a result qualifies for the results file,
 // mirroring the architecture rule: successful HTTP 2xx with a raw link.
+// Flaky nodes are marked Success=false by the tester and are therefore excluded.
 func IsSavable(res types.TestResult) bool {
-	return res.Success && res.StatusCode >= 200 && res.StatusCode < 300 && res.Config.RawLink != ""
+	return res.Success && res.Is2xx() && res.Config.RawLink != ""
+}
+
+// FormatSpeed formats a bytes-per-second measurement as Mbps.
+func FormatSpeed(bps float64) string {
+	if bps <= 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%.2f Mbps", bps*8/1e6)
 }
 
 // AppendLinks appends raw proxy links to the results file, creating the
@@ -63,6 +76,137 @@ func AppendLinks(filename string, links []string) error {
 	}
 	return nil
 }
+
+// DetailHeader returns the Markdown header for the detailed report sidecar.
+// It intentionally never includes proxy share links (credentials stay only in
+// the raw results file).
+func DetailHeader(targetURL string) string {
+	return fmt.Sprintf("# v2pingo detailed report\n\nTarget: %s\nGenerated: %s\n\n"+
+		"| # | Protocol | Endpoint | Quality | 2xx/Probes | Rate | HTTP | p50 | p95 | Max | Min | TTFB | Jitter | Down | Up | Error |\n"+
+		"|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n",
+		targetURL, time.Now().Format(time.RFC3339))
+}
+
+// DetailLine renders one sanitized Markdown table row for the detailed report.
+func DetailLine(res types.TestResult) string {
+	quality := res.Quality
+	if quality == "" {
+		if res.Success {
+			quality = types.QualityHealthy
+		} else {
+			quality = types.QualityDead
+		}
+	}
+	probes := "-"
+	rate := "-"
+	if res.Attempts > 0 {
+		probes = fmt.Sprintf("%d/%d", res.Successes, res.Attempts)
+		rate = fmt.Sprintf("%.0f%%", res.SuccessRate*100)
+	}
+	status := "-"
+	if res.StatusCode != 0 {
+		status = fmt.Sprintf("%d", res.StatusCode)
+	}
+	p50 := formatDetailDuration(res.P50Latency)
+	if p50 == "-" && res.Latency > 0 {
+		p50 = formatDetailDuration(res.Latency)
+	}
+	p95 := formatDetailDuration(res.P95Latency)
+	maxLatency := formatDetailDuration(res.MaxLatency)
+	minLatency := formatDetailDuration(res.MinLatency)
+	ttfb := formatDetailDuration(res.TTFB)
+	jitter := formatDetailDuration(res.Jitter)
+
+	down := FormatSpeed(res.DownloadSpeedBps)
+	up := FormatSpeed(res.UploadSpeedBps)
+	errText := ""
+	if res.Error != nil {
+		errText = res.Error.Error()
+	}
+	if res.DownloadError != "" {
+		errText = appendErrText(errText, "download: "+res.DownloadError)
+	}
+	if res.UploadError != "" {
+		errText = appendErrText(errText, "upload: "+res.UploadError)
+	}
+	if errText == "" {
+		errText = "-"
+	}
+
+	return fmt.Sprintf("| %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |",
+		res.Config.Index,
+		tableCell(res.Config.Protocol),
+		tableCell(res.Config.Target()),
+		tableCell(quality),
+		probes,
+		rate,
+		status,
+		p50,
+		p95,
+		maxLatency,
+		minLatency,
+		ttfb,
+		jitter,
+		down,
+		up,
+		tableCell(errText),
+	)
+}
+
+func appendErrText(existing, extra string) string {
+	if existing == "" {
+		return extra
+	}
+	return existing + "; " + extra
+}
+
+func tableCell(value string) string {
+	value = strings.ReplaceAll(value, "\r", " ")
+	value = strings.ReplaceAll(value, "\n", " ")
+	value = strings.ReplaceAll(value, "|", "\\|")
+	return value
+}
+
+func formatDetailDuration(d time.Duration) string {
+	if d <= 0 {
+		return "-"
+	}
+	return d.Round(time.Millisecond).String()
+}
+
+func formatProbeMetrics(res types.TestResult) string {
+	var parts []string
+	if res.Attempts > 1 {
+		parts = append(parts, fmt.Sprintf("%d/%d probes (%.0f%%), p95 %v, jitter %v",
+			res.Successes, res.Attempts, res.SuccessRate*100,
+			res.P95Latency.Round(time.Millisecond), res.Jitter.Round(time.Millisecond)))
+	}
+	if res.SpeedTested {
+		if res.DownloadSpeedBps > 0 {
+			label := "DL " + FormatSpeed(res.DownloadSpeedBps)
+			if res.DownloadError != "" {
+				label += " (partial)"
+			}
+			parts = append(parts, label)
+		} else if res.DownloadError != "" {
+			parts = append(parts, "DL failed")
+		}
+		if res.UploadSpeedBps > 0 {
+			label := "UP " + FormatSpeed(res.UploadSpeedBps)
+			if res.UploadError != "" {
+				label += " (partial)"
+			}
+			parts = append(parts, label)
+		} else if res.UploadError != "" {
+			parts = append(parts, "UP failed")
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " [" + strings.Join(parts, "; ") + "]"
+}
+
 func (r *Reporter) clearProgressLine() {
 	if r.progressActive && r.out != nil {
 		fmt.Fprint(r.out, "\r\033[K")
@@ -82,28 +226,52 @@ func (r *Reporter) Record(res types.TestResult) {
 		}
 		if r.out != nil {
 			r.clearProgressLine()
-			fmt.Fprintf(r.out, "[✓ SUCCESS] [#%d] [%s] %s - %v (HTTP %d)\n",
+			fmt.Fprintf(r.out, "[✓ SUCCESS] [#%d] [%s] %s - %v (HTTP %d)%s\n",
 				res.Config.Index,
 				res.Config.Protocol,
 				res.Config.Target(),
 				res.Latency,
 				res.StatusCode,
+				formatProbeMetrics(res),
 			)
 		}
 	} else {
 		r.failCount++
-		if r.verbose && r.out != nil {
+		switch res.Quality {
+		case types.QualityFlaky:
+			r.flakyCount++
+		case types.QualityCoreError:
+			r.coreErrorCount++
+		case types.QualityUnreachable:
+			r.unreachableCount++
+		default:
+			if res.CoreError {
+				r.coreErrorCount++
+			} else {
+				r.deadCount++
+			}
+		}
+		if r.out != nil && (r.verbose || res.Quality == types.QualityFlaky) {
 			errReason := "unknown"
 			if res.Error != nil {
 				errReason = res.Error.Error()
 			}
 			r.clearProgressLine()
-			fmt.Fprintf(r.out, "[✗ FAILED] [#%d] [%s] %s - %s\n",
-				res.Config.Index,
-				res.Config.Protocol,
-				res.Config.Target(),
-				errReason,
-			)
+			if res.Quality == types.QualityFlaky {
+				fmt.Fprintf(r.out, "[~ FLAKY] [#%d] [%s] %s - %s\n",
+					res.Config.Index,
+					res.Config.Protocol,
+					res.Config.Target(),
+					errReason,
+				)
+			} else {
+				fmt.Fprintf(r.out, "[✗ FAILED] [#%d] [%s] %s - %s\n",
+					res.Config.Index,
+					res.Config.Protocol,
+					res.Config.Target(),
+					errReason,
+				)
+			}
 		}
 	}
 
@@ -189,6 +357,13 @@ func (r *Reporter) PrintSummary(duration time.Duration) {
 	fmt.Fprintf(out, "Failed:        %d\n", r.failCount)
 	fmt.Fprintf(out, "Duration:      %s\n", durStr)
 	fmt.Fprintln(out, "==================================================")
+	fmt.Fprintln(out, "Quality breakdown:")
+	fmt.Fprintf(out, "  Healthy:       %d\n", r.successCount)
+	fmt.Fprintf(out, "  Flaky:         %d\n", r.flakyCount)
+	fmt.Fprintf(out, "  Dead:          %d\n", r.deadCount)
+	fmt.Fprintf(out, "  Core errors:   %d\n", r.coreErrorCount)
+	fmt.Fprintf(out, "  Unreachable:   %d\n", r.unreachableCount)
+	fmt.Fprintf(out, "  Saved links:   %d\n", len(r.successfulLinks))
 }
 
 func formatDuration(d time.Duration) string {

@@ -54,6 +54,17 @@ func TestRunBatches_PartitionsAndAppends(t *testing.T) {
 	if strings.TrimSpace(string(data)) != "3" {
 		t.Fatalf("expected checkpoint=3 completed batches, got %q", string(data))
 	}
+	details, err := os.ReadFile(resultsFile + ".details.md")
+	if err != nil {
+		t.Fatalf("expected details sidecar: %v", err)
+	}
+	detailsText := string(details)
+	if !strings.Contains(detailsText, "| # | Protocol |") || !strings.Contains(detailsText, "192.0.2.1:443") {
+		t.Fatalf("details sidecar missing header or rows: %q", detailsText)
+	}
+	if strings.Contains(detailsText, "12345678-1234-1234-1234-123456789012") {
+		t.Fatalf("details sidecar must not contain credentials/share links")
+	}
 }
 
 // Resume: a second run with the same checkpoint must skip completed batches

@@ -38,7 +38,7 @@ func ValidateForm(subs []string, extraSub, target, workersStr, timeoutStr string
 	}
 	d, err := time.ParseDuration(strings.TrimSpace(timeoutStr))
 	if err != nil || d <= 0 {
-		return FormConfig{}, "timeout must be a valid duration like 15s"
+		return FormConfig{}, "timeout must be a valid duration like 30s"
 	}
 	return FormConfig{Subs: all, TargetURL: strings.TrimSpace(target), Workers: w, Timeout: d}, ""
 }

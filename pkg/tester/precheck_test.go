@@ -75,3 +75,13 @@ func TestTCPPrecheck_SkipsUDPProtocols(t *testing.T) {
 		}
 	}
 }
+
+func TestTCPPrecheck_SkipsDirect(t *testing.T) {
+	cfg := types.ProxyConfig{Index: 1, Protocol: "direct"}
+	if err := TCPPrecheck(context.Background(), cfg, time.Second); err != nil {
+		t.Fatalf("expected direct outbound to skip TCP precheck, got: %v", err)
+	}
+	if !ShouldSkipPrecheck(cfg) {
+		t.Fatal("expected ShouldSkipPrecheck(direct) = true")
+	}
+}

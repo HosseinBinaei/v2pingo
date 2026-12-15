@@ -27,6 +27,11 @@ builds:
     # -s -w strips the symbol table and DWARF data, shrinking it considerably.
     flags:
       - -trimpath
+    # sing-box gates QUIC (Hysteria2) and uTLS (Reality/fingerprint) behind
+    # build tags; without them those outbounds reject their configs at runtime.
+    tags:
+      - with_quic
+      - with_utls
     ldflags:
       - -s -w -X main.version={{ .Version }}
 

@@ -133,7 +133,7 @@ func NewModel(subs []string, target string, workers int, timeout time.Duration) 
 		{"extra sub URL (optional)", ""},
 		{"target URL", target},
 		{"workers 1-200", fmt.Sprintf("%d", workers)},
-		{"timeout, e.g. 15s", timeout.String()},
+		{"timeout, e.g. 30s", timeout.String()},
 	}
 	for i, f := range fields {
 		ti := textinput.New()
@@ -217,50 +217,50 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 		return m, cmd
-		case FetchSourcesMsg:
-			if bound != nil {
-				startFetch(bound, msg.Cfg, m.opts)
+	case FetchSourcesMsg:
+		if bound != nil {
+			startFetch(bound, msg.Cfg, m.opts)
+		}
+		return m, nil
+	case TypesFoundMsg:
+		m.typeLoading = false
+		m.typeCounts = msg.Counts
+		m.typeChecked = make([]bool, len(msg.Counts))
+		for i := range m.typeChecked {
+			m.typeChecked[i] = true
+		}
+		m.typeCursor = 0
+		m.typeErr = ""
+		m.rawLinks = msg.Links
+		return m, nil
+	case StartTestsMsg:
+		if m.stopping {
+			// The user interrupted between Enter and this message: the run
+			// must never start, and the done screen still needs its single
+			// DoneMsg to become reachable.
+			return m, func() tea.Msg {
+				return DoneMsg{Elapsed: time.Since(m.start), Notice: "run never started"}
 			}
-			return m, nil
-		case TypesFoundMsg:
-			m.typeLoading = false
-			m.typeCounts = msg.Counts
-			m.typeChecked = make([]bool, len(msg.Counts))
-			for i := range m.typeChecked {
-				m.typeChecked[i] = true
-			}
-			m.typeCursor = 0
-			m.typeErr = ""
-			m.rawLinks = msg.Links
-			return m, nil
-		case StartTestsMsg:
-			if m.stopping {
-				// The user interrupted between Enter and this message: the run
-				// must never start, and the done screen still needs its single
-				// DoneMsg to become reachable.
-				return m, func() tea.Msg {
-					return DoneMsg{Elapsed: time.Since(m.start), Notice: "run never started"}
-				}
-			}
-			if bound != nil {
-				startTests(bound, msg.Cfg, m.opts, m.rawLinks, msg.Types)
-			}
-			return m, nil
-		case TotalMsg:
-			m.total = msg.Total
-			if m.screen == ScreenTypeFilter {
-				// The -types path skips the selector: the first test message
-				// is what moves the UI to the running screen.
-				m.screen = ScreenRunning
-				m.start = time.Now()
-			}
-			return m, nil
-		case NoticeMsg:
-			m.warning = msg.Text
-			return m, nil
-		case UpdateNoticeMsg:
-			m.updateNotice = msg.Text
-			return m, nil
+		}
+		if bound != nil {
+			startTests(bound, msg.Cfg, m.opts, m.rawLinks, msg.Types)
+		}
+		return m, nil
+	case TotalMsg:
+		m.total = msg.Total
+		if m.screen == ScreenTypeFilter {
+			// The -types path skips the selector: the first test message
+			// is what moves the UI to the running screen.
+			m.screen = ScreenRunning
+			m.start = time.Now()
+		}
+		return m, nil
+	case NoticeMsg:
+		m.warning = msg.Text
+		return m, nil
+	case UpdateNoticeMsg:
+		m.updateNotice = msg.Text
+		return m, nil
 	case ResultMsg:
 		m.tested++
 		if msg.Res.Success {
@@ -432,14 +432,31 @@ func (m Model) cancelRun() (tea.Model, tea.Cmd) {
 }
 
 // resultLine renders one live-log row. It deliberately shows only protocol,
-// host:port, latency and status — never the share link — so credentials stay out
-// of the terminal, matching the CLI reporter's sanitized output.
+// host:port, latency, status and summary metrics — never the share link — so
+// credentials stay out of the terminal, matching the CLI reporter's sanitized
+// output.
 func (m Model) resultLine(res types.TestResult) string {
-	return okStyle.Render("✓ ") +
+	line := okStyle.Render("✓ ") +
 		valueStyle.Render(fmt.Sprintf("%-10s", res.Config.Protocol)) +
 		dimStyle.Render(res.Config.Target()) + "  " +
 		softStyle.Render(fmt.Sprintf("%6s", res.Latency.Round(time.Millisecond))) + "  " +
 		okStyle.Render(fmt.Sprintf("HTTP %d", res.StatusCode))
+	if res.Attempts > 1 {
+		line += "  " + dimStyle.Render(fmt.Sprintf("%d/%d probes", res.Successes, res.Attempts))
+	}
+	if res.SpeedTested {
+		speed := ""
+		if res.DownloadSpeedBps > 0 {
+			speed += fmt.Sprintf("↓ %.2f Mbps ", res.DownloadSpeedBps*8/1e6)
+		}
+		if res.UploadSpeedBps > 0 {
+			speed += fmt.Sprintf("↑ %.2f Mbps", res.UploadSpeedBps*8/1e6)
+		}
+		if speed != "" {
+			line += "  " + dimStyle.Render(strings.TrimSpace(speed))
+		}
+	}
+	return line
 }
 
 // View renders the active screen.

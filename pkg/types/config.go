@@ -7,6 +7,18 @@ import (
 	"github.com/sagernet/sing-box/option"
 )
 
+// Quality classifies the outcome of a proxy test. It distinguishes a healthy
+// node from one that only works intermittently, a core/configuration error
+// (where the proxy itself was never dialed), and a node whose TCP endpoint was
+// unreachable during the cheap precheck phase.
+const (
+	QualityHealthy     = "healthy"
+	QualityFlaky       = "flaky"
+	QualityDead        = "dead"
+	QualityCoreError   = "core-error"
+	QualityUnreachable = "unreachable"
+)
+
 // ProxyConfig holds normalized configuration details for a parsed proxy node.
 type ProxyConfig struct {
 	Index    int
@@ -31,6 +43,49 @@ type TestResult struct {
 	Config     ProxyConfig
 	Success    bool
 	StatusCode int
-	Latency    time.Duration
-	Error      error
+	// Latency is the median (p50) latency of successful probes. It remains
+	// populated for single-probe results for backwards compatibility.
+	Latency time.Duration
+	Error   error
+
+	// Probe statistics. Attempts is the configured number of HTTP probes
+	// (including timed-out or failed probes); Successes counts HTTP 2xx probes.
+	Attempts    int
+	Successes   int
+	SuccessRate float64 // 0..1, Successes / Attempts
+
+	// Latency distribution over successful probes.
+	P50Latency time.Duration
+	P95Latency time.Duration
+	MinLatency time.Duration
+	MaxLatency time.Duration
+	Jitter     time.Duration // standard deviation of successful probe latencies
+	TTFB       time.Duration // median time to response headers
+
+	// Quality is one of QualityHealthy, QualityFlaky, QualityDead,
+	// QualityCoreError or QualityUnreachable.
+	Quality string
+	// FailureKind categorizes the underlying error: timeout, tls, dns,
+	// http-status, core, precheck, network, connect, flaky, ...
+	FailureKind string
+	// CoreError is true when the sing-box core rejected the configuration
+	// before any network probe could be made.
+	CoreError bool
+	// LastError keeps the last probe error even when enough earlier probes
+	// succeeded for the node to count as healthy.
+	LastError string
+
+	// Optional throughput measurements. Speeds are in bytes per second.
+	SpeedTested      bool
+	DownloadSpeedBps float64
+	UploadSpeedBps   float64
+	DownloadBytes    int64
+	UploadBytes      int64
+	DownloadError    string
+	UploadError      string
+}
+
+// Is2xx reports whether the recorded HTTP status is a successful 2xx response.
+func (r TestResult) Is2xx() bool {
+	return r.StatusCode >= 200 && r.StatusCode < 300
 }

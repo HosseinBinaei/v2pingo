@@ -12,8 +12,8 @@ import (
 	"syscall"
 	"time"
 
-	"v2pingo/pkg/paste"
 	"v2pingo/pkg/parser"
+	"v2pingo/pkg/paste"
 	"v2pingo/pkg/reporter"
 	"v2pingo/pkg/runner"
 	"v2pingo/pkg/subscription"
@@ -40,8 +40,16 @@ func (s *stringSliceFlag) Set(value string) error {
 
 func main() {
 	targetURLFlag := flag.String("url", tester.DefaultTargetURL, "Target test URL")
-	concurrencyFlag := flag.Int("c", 20, "Concurrency workers")
-	timeoutFlag := flag.Duration("timeout", 15*time.Second, "Test timeout duration")
+	concurrencyFlag := flag.Int("c", 200, "Concurrency workers")
+	timeoutFlag := flag.Duration("timeout", tester.DefaultTimeout, "Total timeout budget per config for all health probes")
+	attemptsFlag := flag.Int("attempts", tester.DefaultAttempts, "HTTP probe attempts per config (for success rate and latency percentiles)")
+	minSuccessRateFlag := flag.Float64("min-success", tester.DefaultMinSuccessRate, "Minimum fraction of 2xx probes (0-1) required to count a config as healthy")
+	speedFlag := flag.Bool("speed", true, "Measure download/upload throughput for healthy configs (auto Cloudflare endpoints when -url is Cloudflare)")
+	speedTimeoutFlag := flag.Duration("speed-timeout", tester.DefaultSpeedTimeout, "Timeout for each download/upload speed measurement")
+	speedDownURLFlag := flag.String("speed-down-url", "", "Override download speed-test URL (empty: auto for Cloudflare targets, otherwise skipped)")
+	speedUpURLFlag := flag.String("speed-up-url", "", "Override upload speed-test URL (empty: auto for Cloudflare targets, otherwise skipped)")
+	speedDownBytesFlag := flag.Int64("speed-down-bytes", tester.DefaultSpeedDownloadBytes, "Maximum bytes to download for the speed test")
+	speedUpBytesFlag := flag.Int64("speed-up-bytes", tester.DefaultSpeedUploadBytes, "Upload payload size in bytes for the speed test")
 	batchFlag := flag.Int("batch", runner.DefaultBatchSize, "Configs parsed/tested per batch (bounds RAM)")
 	defaultSubsFlag := flag.Bool("default-subs", true, "Include the subscription URLs listed in the sub-input file")
 	subFileFlag := flag.String("sub-file", subscription.DefaultSubscriptionFile, "Path to the subscription list file (one URL per line)")
@@ -66,6 +74,11 @@ func main() {
 		return
 	}
 
+	if err := validateTestFlags(*attemptsFlag, *minSuccessRateFlag, *speedTimeoutFlag, *speedDownBytesFlag, *speedUpBytesFlag); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+
 	// The update probe runs in the background for the whole process; both run
 	// modes consume its single notice without ever waiting on it.
 	updateCh := startUpdateCheck(version)
@@ -85,12 +98,20 @@ func main() {
 		fileSubs, _ := subscription.LoadSubscriptionFile(subFilePath)
 		allSubs := append(append([]string{}, fileSubs...), subFlags...)
 		if err := runTUI(allSubs, *targetURLFlag, *concurrencyFlag, *timeoutFlag, tui.Options{
-			AskPaste:      *pasteFlag,
-			PasteEndpoint: *pasteURLFlag,
-			FetchMode:     resolveFetchMode(reader, cacheDir),
-			CacheDir:      cacheDir,
-			Types:         typeFilter,
-			UpdateChan:    updateCh,
+			AskPaste:           *pasteFlag,
+			PasteEndpoint:      *pasteURLFlag,
+			FetchMode:          resolveFetchMode(reader, cacheDir),
+			CacheDir:           cacheDir,
+			Types:              typeFilter,
+			UpdateChan:         updateCh,
+			Attempts:           *attemptsFlag,
+			MinSuccessRate:     *minSuccessRateFlag,
+			SpeedTest:          *speedFlag,
+			SpeedTimeout:       *speedTimeoutFlag,
+			SpeedDownloadURL:   *speedDownURLFlag,
+			SpeedUploadURL:     *speedUpURLFlag,
+			SpeedDownloadBytes: *speedDownBytesFlag,
+			SpeedUploadBytes:   *speedUpBytesFlag,
 		}); err != nil {
 			fmt.Fprintf(os.Stderr, "TUI error: %v\n", err)
 			os.Exit(1)
@@ -163,13 +184,23 @@ func main() {
 	checkpointFile := resultsFile + ".checkpoint"
 
 	startTime := time.Now()
+	detailsFile := resultsFile + ".details.md"
 	err = runner.RunBatches(rootCtx, rawLinks, runner.BatchConfig{
-		TargetURL:      *targetURLFlag,
-		Concurrency:    *concurrencyFlag,
-		Timeout:        *timeoutFlag,
-		BatchSize:      *batchFlag,
-		ResultsFile:    resultsFile,
-		CheckpointFile: checkpointFile,
+		TargetURL:          *targetURLFlag,
+		Concurrency:        *concurrencyFlag,
+		Timeout:            *timeoutFlag,
+		Attempts:           *attemptsFlag,
+		MinSuccessRate:     *minSuccessRateFlag,
+		SpeedTest:          *speedFlag,
+		SpeedTimeout:       *speedTimeoutFlag,
+		SpeedDownloadURL:   *speedDownURLFlag,
+		SpeedUploadURL:     *speedUpURLFlag,
+		SpeedDownloadBytes: *speedDownBytesFlag,
+		SpeedUploadBytes:   *speedUpBytesFlag,
+		BatchSize:          *batchFlag,
+		ResultsFile:        resultsFile,
+		DetailsFile:        detailsFile,
+		CheckpointFile:     checkpointFile,
 	}, rep.Record)
 	duration := time.Since(startTime)
 	if err != nil {
@@ -178,10 +209,29 @@ func main() {
 
 	rep.PrintSummary(duration)
 	fmt.Printf("Healthy links appended to %s (checkpoint: %s)\n", resultsFile, checkpointFile)
+	fmt.Printf("Detailed report: %s\n", detailsFile)
 
 	if *pasteFlag {
 		promptPasteUpload(reader, resultsFile, *pasteURLFlag)
 	}
+}
+
+// validateTestFlags rejects invalid multi-probe and speed-test settings before
+// any fetch or test work starts.
+func validateTestFlags(attempts int, minSuccessRate float64, speedTimeout time.Duration, downBytes, upBytes int64) error {
+	if attempts < 1 || attempts > tester.MaxAttempts {
+		return fmt.Errorf("attempts must be between 1 and %d", tester.MaxAttempts)
+	}
+	if minSuccessRate <= 0 || minSuccessRate > 1 {
+		return fmt.Errorf("min-success must be greater than 0 and at most 1")
+	}
+	if speedTimeout <= 0 {
+		return fmt.Errorf("speed-timeout must be a positive duration")
+	}
+	if downBytes <= 0 || upBytes <= 0 {
+		return fmt.Errorf("speed download/upload sizes must be positive")
+	}
+	return nil
 }
 
 // parseTypesFlag turns the -types value into canonical type names. An empty or

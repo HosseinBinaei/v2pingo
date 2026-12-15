@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"os"
@@ -21,14 +22,26 @@ import (
 const DefaultBatchSize = 5000
 
 // BatchConfig tunes a batched run. ResultsFile receives healthy links batch by
-// batch (append mode); CheckpointFile stores the completed-batch count so an
-// interrupted run resumes where it left off instead of starting over.
+// batch (append mode); DetailsFile receives the sanitized metrics report;
+// CheckpointFile stores the completed-batch count so an interrupted run resumes
+// where it left off instead of starting over.
 type BatchConfig struct {
 	TargetURL      string
 	Concurrency    int
 	Timeout        time.Duration
+	Attempts       int
+	MinSuccessRate float64
+
+	SpeedTest          bool
+	SpeedTimeout       time.Duration
+	SpeedDownloadURL   string
+	SpeedUploadURL     string
+	SpeedDownloadBytes int64
+	SpeedUploadBytes   int64
+
 	BatchSize      int
 	ResultsFile    string
+	DetailsFile    string
 	CheckpointFile string
 }
 
@@ -71,23 +84,68 @@ func saveCheckpoint(path string, completed int) error {
 	return os.WriteFile(path, []byte(strconv.Itoa(completed)), 0644)
 }
 
+func openDetailsFile(path, targetURL string) (*os.File, *bufio.Writer, error) {
+	if path == "" {
+		return nil, nil, nil
+	}
+	if dir := filepath.Dir(path); dir != "" {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			return nil, nil, fmt.Errorf("failed to create details directory: %w", err)
+		}
+	}
+	needsHeader := true
+	if info, err := os.Stat(path); err == nil && info.Size() > 0 {
+		needsHeader = false
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to open details file %s: %w", path, err)
+	}
+	w := bufio.NewWriter(f)
+	if needsHeader {
+		if _, err := w.WriteString(reporter.DetailHeader(targetURL)); err != nil {
+			_ = f.Close()
+			return nil, nil, fmt.Errorf("failed to write details header %s: %w", path, err)
+		}
+	}
+	return f, w, nil
+}
+
 // RunBatches processes rawLinks in fixed-size partitions: parse at most one
 // batch of configs into RAM, test it with the two-phase pool (cheap TCP
-// precheck inside tester.RunPool, then end-to-end HTTP), append that batch's
-// healthy links to ResultsFile, record the checkpoint, and move to the next
-// batch. A rerun with the same CheckpointFile skips already completed batches
-// without duplicating appended results.
+// precheck inside tester.RunPoolWithOptions, then end-to-end HTTP probes),
+// append that batch's healthy links to ResultsFile, stream sanitized metrics
+// to DetailsFile, record the checkpoint, and move to the next batch. A rerun
+// with the same CheckpointFile skips already completed batches without
+// duplicating appended results.
 func RunBatches(ctx context.Context, rawLinks []string, cfg BatchConfig, onResult func(types.TestResult)) error {
 	batchSize := normalizeBatchSize(cfg.BatchSize)
 	resultsFile := cfg.ResultsFile
 	if resultsFile == "" {
 		resultsFile = DefaultResultsFile()
 	}
+	detailsFile := cfg.DetailsFile
+	if detailsFile == "" {
+		detailsFile = resultsFile + ".details.md"
+	}
 
 	totalBatches := (len(rawLinks) + batchSize - 1) / batchSize
 	completed := loadCheckpoint(cfg.CheckpointFile)
 	if completed >= totalBatches {
 		return nil
+	}
+
+	testOpts := tester.TestOptions{
+		TargetURL:          cfg.TargetURL,
+		Timeout:            cfg.Timeout,
+		Attempts:           cfg.Attempts,
+		MinSuccessRate:     cfg.MinSuccessRate,
+		SpeedTest:          cfg.SpeedTest,
+		SpeedTimeout:       cfg.SpeedTimeout,
+		SpeedDownloadURL:   cfg.SpeedDownloadURL,
+		SpeedUploadURL:     cfg.SpeedUploadURL,
+		SpeedDownloadBytes: cfg.SpeedDownloadBytes,
+		SpeedUploadBytes:   cfg.SpeedUploadBytes,
 	}
 
 	seen := make(map[string]bool)
@@ -116,15 +174,36 @@ func RunBatches(ctx context.Context, rawLinks []string, cfg BatchConfig, onResul
 
 		if len(configs) > 0 {
 			var batchLinks []string
-			tester.RunPool(ctx, configs, cfg.TargetURL, cfg.Concurrency, cfg.Timeout, func(res types.TestResult) {
+			detailFile, detailWriter, err := openDetailsFile(detailsFile, cfg.TargetURL)
+			if err != nil {
+				return err
+			}
+			var detailErr error
+			tester.RunPoolWithOptions(ctx, configs, cfg.Concurrency, testOpts, func(res types.TestResult) {
 				if reporter.IsSavable(res) {
 					batchLinks = append(batchLinks, res.Config.RawLink)
+				}
+				if detailWriter != nil && detailErr == nil {
+					if _, err := detailWriter.WriteString(reporter.DetailLine(res) + "\n"); err != nil {
+						detailErr = err
+					}
 				}
 				if onResult != nil {
 					onResult(res)
 				}
 			})
 			configs = nil
+			if detailWriter != nil {
+				if err := detailWriter.Flush(); err != nil && detailErr == nil {
+					detailErr = err
+				}
+				if err := detailFile.Close(); err != nil && detailErr == nil {
+					detailErr = err
+				}
+			}
+			if detailErr != nil {
+				return fmt.Errorf("failed to write details file %s: %w", detailsFile, detailErr)
+			}
 			if err := reporter.AppendLinks(resultsFile, batchLinks); err != nil {
 				return err
 			}

@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -61,6 +63,159 @@ func TestTestProxyDirect(t *testing.T) {
 	}
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("expected status 200, got %d", res.StatusCode)
+	}
+	if res.Attempts != DefaultAttempts || res.Successes != DefaultAttempts {
+		t.Fatalf("expected %d/%d probes, got %d/%d", DefaultAttempts, DefaultAttempts, res.Successes, res.Attempts)
+	}
+	if res.P50Latency <= 0 || res.P95Latency < res.P50Latency {
+		t.Fatalf("expected populated latency metrics, got p50=%v p95=%v", res.P50Latency, res.P95Latency)
+	}
+}
+
+func directTestConfig() types.ProxyConfig {
+	return types.ProxyConfig{
+		Index:    1,
+		Protocol: "direct",
+		Options: option.Outbound{
+			Type: "direct",
+			Tag:  "proxy",
+		},
+	}
+}
+
+func TestTestProxyRejectsNon2xxAsFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "blocked", http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	res := TestProxy(context.Background(), directTestConfig(), srv.URL, 5*time.Second)
+	if res.Success {
+		t.Fatalf("a 404 response must not count as success: %+v", res)
+	}
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected status 404, got %d", res.StatusCode)
+	}
+	if res.Successes != 0 || res.Attempts != DefaultAttempts {
+		t.Fatalf("expected 0/%d successes, got %d/%d", DefaultAttempts, res.Successes, res.Attempts)
+	}
+	if res.FailureKind != "http-status" {
+		t.Fatalf("expected failure kind http-status, got %q", res.FailureKind)
+	}
+	if res.Error == nil || !strings.Contains(res.Error.Error(), "404") {
+		t.Fatalf("expected an error mentioning 404, got %v", res.Error)
+	}
+}
+
+func TestTestProxyClassifiesFlakyBySuccessRate(t *testing.T) {
+	var requests int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if atomic.AddInt32(&requests, 1) == 1 {
+			http.Error(w, "temporary failure", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	opts := DefaultTestOptions(srv.URL, 5*time.Second)
+	opts.Attempts = 3
+	opts.MinSuccessRate = 0.8
+	res := TestProxyWithOptions(context.Background(), directTestConfig(), opts)
+	if res.Success {
+		t.Fatalf("2/3 successful probes must be flaky below 80%%: %+v", res)
+	}
+	if res.Quality != types.QualityFlaky {
+		t.Fatalf("expected quality flaky, got %q", res.Quality)
+	}
+	if res.Successes != 2 || res.Attempts != 3 {
+		t.Fatalf("expected 2/3 successful probes, got %d/%d", res.Successes, res.Attempts)
+	}
+	if res.Error == nil || !strings.Contains(res.Error.Error(), "flaky") {
+		t.Fatalf("expected flaky error, got %v", res.Error)
+	}
+
+	atomic.StoreInt32(&requests, 0)
+	opts.MinSuccessRate = 0.6
+	res = TestProxyWithOptions(context.Background(), directTestConfig(), opts)
+	if !res.Success || res.Quality != types.QualityHealthy {
+		t.Fatalf("2/3 successful probes must be healthy at a 60%% threshold: %+v", res)
+	}
+}
+
+func TestTestProxyDefaultAcceptsMajoritySuccess(t *testing.T) {
+	var requests int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if atomic.AddInt32(&requests, 1) == 1 {
+			http.Error(w, "temporary failure", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	res := TestProxy(context.Background(), directTestConfig(), srv.URL, 5*time.Second)
+	if !res.Success || res.Quality != types.QualityHealthy {
+		t.Fatalf("2/3 successful probes must be healthy with the default majority threshold: %+v", res)
+	}
+	if res.Successes != 2 || res.Attempts != DefaultAttempts {
+		t.Fatalf("expected 2/%d successes, got %d/%d", DefaultAttempts, res.Successes, res.Attempts)
+	}
+	if atomic.LoadInt32(&requests) != DefaultAttempts {
+		t.Fatalf("expected %d probes, got %d", DefaultAttempts, atomic.LoadInt32(&requests))
+	}
+}
+
+func TestTestProxySpeedMeasurement(t *testing.T) {
+	const downBytes = 32 * 1024
+	const upBytes = 16 * 1024
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+	mux.HandleFunc("/down", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(make([]byte, downBytes))
+	})
+	mux.HandleFunc("/up", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(http.StatusOK)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	opts := DefaultTestOptions(srv.URL, 5*time.Second)
+	opts.Attempts = 1
+	opts.SpeedTest = true
+	opts.SpeedTimeout = 2 * time.Second
+	opts.SpeedDownloadURL = srv.URL + "/down"
+	opts.SpeedUploadURL = srv.URL + "/up"
+	opts.SpeedDownloadBytes = downBytes
+	opts.SpeedUploadBytes = upBytes
+
+	res := TestProxyWithOptions(context.Background(), directTestConfig(), opts)
+	if !res.Success {
+		t.Fatalf("expected success, got: %v", res.Error)
+	}
+	if !res.SpeedTested {
+		t.Fatal("expected speed test to run")
+	}
+	if res.DownloadBytes != downBytes || res.DownloadSpeedBps <= 0 || res.DownloadError != "" {
+		t.Fatalf("unexpected download metrics: bytes=%d bps=%v err=%q", res.DownloadBytes, res.DownloadSpeedBps, res.DownloadError)
+	}
+	if res.UploadBytes != upBytes || res.UploadSpeedBps <= 0 || res.UploadError != "" {
+		t.Fatalf("unexpected upload metrics: bytes=%d bps=%v err=%q", res.UploadBytes, res.UploadSpeedBps, res.UploadError)
+	}
+}
+
+func TestAutoSpeedURLsOnlyForCloudflareTargets(t *testing.T) {
+	down, up := autoSpeedURLs("https://cloudflare.com", DefaultSpeedDownloadBytes)
+	if !strings.Contains(down, "speed.cloudflare.com/__down?bytes=") || !strings.Contains(up, "speed.cloudflare.com/__up") {
+		t.Fatalf("expected Cloudflare speed endpoints, got down=%q up=%q", down, up)
+	}
+	if down, up := autoSpeedURLs("https://example.com", DefaultSpeedDownloadBytes); down != "" || up != "" {
+		t.Fatalf("non-Cloudflare target must not auto-enable speed URLs, got down=%q up=%q", down, up)
 	}
 }
 

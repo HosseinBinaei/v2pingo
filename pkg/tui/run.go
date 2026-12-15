@@ -40,6 +40,18 @@ type Options struct {
 	// release, produced by a background probe that never blocks the run. The
 	// form screen renders the line when it arrives; nil disables the check.
 	UpdateChan <-chan string
+
+	// Test-quality settings mirrored from CLI flags. Numeric/duration zero
+	// values fall back to tester defaults when the run starts; SpeedTest is
+	// an explicit switch (the CLI default is true).
+	Attempts           int
+	MinSuccessRate     float64
+	SpeedTest          bool
+	SpeedTimeout       time.Duration
+	SpeedDownloadURL   string
+	SpeedUploadURL     string
+	SpeedDownloadBytes int64
+	SpeedUploadBytes   int64
 }
 
 // PasteDoneMsg carries the outcome of an on-demand paste upload.
@@ -125,15 +137,25 @@ func startTests(prog *tea.Program, cfg FormConfig, opts Options, rawLinks []stri
 		}
 		resultsFile := runner.DefaultResultsFile()
 		checkpointFile := resultsFile + ".checkpoint"
+		detailsFile := resultsFile + ".details.md"
 		prog.Send(TotalMsg{Total: len(filtered)})
 		col := &Collector{}
 		runErr := runner.RunBatches(ctx, filtered, runner.BatchConfig{
-			TargetURL:      cfg.TargetURL,
-			Concurrency:    cfg.Workers,
-			Timeout:        cfg.Timeout,
-			BatchSize:      runner.DefaultBatchSize,
-			ResultsFile:    resultsFile,
-			CheckpointFile: checkpointFile,
+			TargetURL:          cfg.TargetURL,
+			Concurrency:        cfg.Workers,
+			Timeout:            cfg.Timeout,
+			Attempts:           opts.Attempts,
+			MinSuccessRate:     opts.MinSuccessRate,
+			SpeedTest:          opts.SpeedTest,
+			SpeedTimeout:       opts.SpeedTimeout,
+			SpeedDownloadURL:   opts.SpeedDownloadURL,
+			SpeedUploadURL:     opts.SpeedUploadURL,
+			SpeedDownloadBytes: opts.SpeedDownloadBytes,
+			SpeedUploadBytes:   opts.SpeedUploadBytes,
+			BatchSize:          runner.DefaultBatchSize,
+			ResultsFile:        resultsFile,
+			DetailsFile:        detailsFile,
+			CheckpointFile:     checkpointFile,
 		}, func(res types.TestResult) {
 			col.OnResult(res)
 			prog.Send(ResultMsg{Res: res})

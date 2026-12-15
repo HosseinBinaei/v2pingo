@@ -166,9 +166,9 @@ func TestReporter_SaveResults(t *testing.T) {
 	}
 	defer os.Remove(filename)
 
-		if !strings.Contains(filename, "results") || !strings.HasSuffix(filename, ".md") {
-			t.Errorf("unexpected filename pattern: %s", filename)
-		}
+	if !strings.Contains(filename, "results") || !strings.HasSuffix(filename, ".md") {
+		t.Errorf("unexpected filename pattern: %s", filename)
+	}
 
 	content, err := os.ReadFile(filename)
 	if err != nil {
@@ -248,7 +248,7 @@ func TestReporter_ProgressClearingBeforeLog(t *testing.T) {
 		t.Fatalf("expected progress string in buffer, got %q", buf.String())
 	}
 
-  // 101st result is a success log
+	// 101st result is a success log
 	r.Record(types.TestResult{
 		Config:     types.ProxyConfig{Index: 101, Protocol: "vless", Host: "1.1.1.1", Port: 443},
 		Success:    true,
@@ -261,6 +261,45 @@ func TestReporter_ProgressClearingBeforeLog(t *testing.T) {
 	expectedLog := "\r\033[K[✓ SUCCESS] [#101] [vless] 1.1.1.1:443 - 50ms (HTTP 200)\n"
 	if !strings.Contains(outStr, expectedLog) {
 		t.Errorf("expected clear line code before log message.\nGot:\n%q\nExpected to contain:\n%q", outStr, expectedLog)
+	}
+}
+
+func TestDetailLineIncludesMetricsWithoutCredentials(t *testing.T) {
+	header := DetailHeader("https://cloudflare.com")
+	if !strings.Contains(header, "https://cloudflare.com") || !strings.Contains(header, "2xx/Probes") || !strings.Contains(header, "TTFB") {
+		t.Fatalf("unexpected details header: %q", header)
+	}
+	line := DetailLine(types.TestResult{
+		Config: types.ProxyConfig{
+			Index:    7,
+			Protocol: "vless",
+			Host:     "1.2.3.4",
+			Port:     443,
+			RawLink:  "vless://secret-credentials@1.2.3.4:443#name",
+		},
+		Success:          true,
+		StatusCode:       200,
+		Attempts:         3,
+		Successes:        3,
+		SuccessRate:      1,
+		P50Latency:       120 * time.Millisecond,
+		P95Latency:       240 * time.Millisecond,
+		MaxLatency:       260 * time.Millisecond,
+		MinLatency:       110 * time.Millisecond,
+		TTFB:             90 * time.Millisecond,
+		Jitter:           25 * time.Millisecond,
+		Quality:          types.QualityHealthy,
+		SpeedTested:      true,
+		DownloadSpeedBps: 125000,
+		UploadSpeedBps:   62500,
+	})
+	if strings.Contains(line, "secret-credentials") || strings.Contains(line, "vless://") {
+		t.Fatalf("details row must never contain credentials/share links: %q", line)
+	}
+	for _, want := range []string{"| 7 | vless | 1.2.3.4:443 | healthy |", "3/3", "100%", "200", "120ms", "240ms", "260ms", "110ms", "90ms", "25ms", "1.00 Mbps", "0.50 Mbps"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("details row missing %q: %q", want, line)
+		}
 	}
 }
 
@@ -322,6 +361,36 @@ func TestReporter_SaveResults_AcceptsAll2xx(t *testing.T) {
 		}
 		if !tc.wantSaved && contains {
 			t.Errorf("expected status %d link %q NOT to be saved, file content:\n%q", tc.statusCode, tc.rawLink, got)
+		}
+	}
+}
+
+func TestReporter_SummaryQualityBreakdown(t *testing.T) {
+	var buf bytes.Buffer
+	r := NewReporter(5, false)
+	r.out = &buf
+	results := []types.TestResult{
+		{Config: types.ProxyConfig{Index: 1}, Success: true, StatusCode: 200, Quality: types.QualityHealthy},
+		{Config: types.ProxyConfig{Index: 2}, Success: false, Quality: types.QualityFlaky},
+		{Config: types.ProxyConfig{Index: 3}, Success: false, Quality: types.QualityDead},
+		{Config: types.ProxyConfig{Index: 4}, Success: false, Quality: types.QualityCoreError, CoreError: true},
+		{Config: types.ProxyConfig{Index: 5}, Success: false, Quality: types.QualityUnreachable},
+	}
+	for _, res := range results {
+		r.Record(res)
+	}
+	r.PrintSummary(time.Second)
+	out := buf.String()
+	for _, want := range []string{
+		"  Healthy:       1",
+		"  Flaky:         1",
+		"  Dead:          1",
+		"  Core errors:   1",
+		"  Unreachable:   1",
+		"  Saved links:   0",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("summary missing %q:\n%s", want, out)
 		}
 	}
 }

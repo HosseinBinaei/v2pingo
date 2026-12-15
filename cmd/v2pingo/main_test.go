@@ -811,3 +811,32 @@ func TestVersionFlagIntegration(t *testing.T) {
 		t.Errorf("expected the version banner, got:\n%s", outStr)
 	}
 }
+
+func TestValidateTestFlags(t *testing.T) {
+	if err := validateTestFlags(3, 0.8, 8*time.Second, 1<<20, 256<<10); err != nil {
+		t.Fatalf("expected valid defaults, got: %v", err)
+	}
+	cases := []struct {
+		name         string
+		attempts     int
+		minSuccess   float64
+		speedTimeout time.Duration
+		downBytes    int64
+		upBytes      int64
+	}{
+		{"attempts zero", 0, 0.8, time.Second, 1, 1},
+		{"attempts too many", 11, 0.8, time.Second, 1, 1},
+		{"min-success zero", 3, 0, time.Second, 1, 1},
+		{"min-success above one", 3, 1.1, time.Second, 1, 1},
+		{"speed timeout zero", 3, 0.8, 0, 1, 1},
+		{"download size zero", 3, 0.8, time.Second, 0, 1},
+		{"upload size negative", 3, 0.8, time.Second, 1, -1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateTestFlags(tc.attempts, tc.minSuccess, tc.speedTimeout, tc.downBytes, tc.upBytes); err == nil {
+				t.Fatalf("expected error for case %q", tc.name)
+			}
+		})
+	}
+}
