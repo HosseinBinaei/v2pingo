@@ -32,17 +32,14 @@ type BatchConfig struct {
 	Attempts       int
 	MinSuccessRate float64
 
-	SpeedTest          bool
-	SpeedTimeout       time.Duration
-	SpeedDownloadURL   string
-	SpeedUploadURL     string
-	SpeedDownloadBytes int64
-	SpeedUploadBytes   int64
-
 	BatchSize      int
 	ResultsFile    string
 	DetailsFile    string
 	CheckpointFile string
+
+	// OnProbe, when set, receives every finished health probe (live progress)
+	// forwarded from the tester.
+	OnProbe func(tester.ProbeEvent)
 }
 
 // DefaultResultsFile mirrors the reporter naming scheme for batched runs.
@@ -136,16 +133,10 @@ func RunBatches(ctx context.Context, rawLinks []string, cfg BatchConfig, onResul
 	}
 
 	testOpts := tester.TestOptions{
-		TargetURL:          cfg.TargetURL,
-		Timeout:            cfg.Timeout,
-		Attempts:           cfg.Attempts,
-		MinSuccessRate:     cfg.MinSuccessRate,
-		SpeedTest:          cfg.SpeedTest,
-		SpeedTimeout:       cfg.SpeedTimeout,
-		SpeedDownloadURL:   cfg.SpeedDownloadURL,
-		SpeedUploadURL:     cfg.SpeedUploadURL,
-		SpeedDownloadBytes: cfg.SpeedDownloadBytes,
-		SpeedUploadBytes:   cfg.SpeedUploadBytes,
+		TargetURL:      cfg.TargetURL,
+		Timeout:        cfg.Timeout,
+		Attempts:       cfg.Attempts,
+		MinSuccessRate: cfg.MinSuccessRate,
 	}
 
 	seen := make(map[string]bool)
@@ -179,20 +170,32 @@ func RunBatches(ctx context.Context, rawLinks []string, cfg BatchConfig, onResul
 				return err
 			}
 			var detailErr error
-			tester.RunPoolWithOptions(ctx, configs, cfg.Concurrency, testOpts, func(res types.TestResult) {
+			// Details rows keep config order regardless of concurrent completion.
+			batchResults := make(map[int]types.TestResult, len(configs))
+			batchOrder := make([]int, 0, len(configs))
+			batchOpts := testOpts
+			batchOpts.OnProbe = cfg.OnProbe
+			tester.RunPoolWithOptions(ctx, configs, cfg.Concurrency, batchOpts, func(res types.TestResult) {
 				if reporter.IsSavable(res) {
 					batchLinks = append(batchLinks, res.Config.RawLink)
 				}
-				if detailWriter != nil && detailErr == nil {
-					if _, err := detailWriter.WriteString(reporter.DetailLine(res) + "\n"); err != nil {
-						detailErr = err
-					}
+				if _, seen := batchResults[res.Config.Index]; !seen {
+					batchOrder = append(batchOrder, res.Config.Index)
 				}
+				batchResults[res.Config.Index] = res
 				if onResult != nil {
 					onResult(res)
 				}
 			})
 			configs = nil
+			if detailWriter != nil && detailErr == nil {
+				for _, idx := range batchOrder {
+					if _, err := detailWriter.WriteString(reporter.DetailLine(batchResults[idx]) + "\n"); err != nil {
+						detailErr = err
+						break
+					}
+				}
+			}
 			if detailWriter != nil {
 				if err := detailWriter.Flush(); err != nil && detailErr == nil {
 					detailErr = err

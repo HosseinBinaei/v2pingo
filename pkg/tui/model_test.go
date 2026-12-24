@@ -10,6 +10,7 @@ import (
 	"v2pingo/pkg/parser"
 	"v2pingo/pkg/paste"
 	"v2pingo/pkg/subscription"
+	"v2pingo/pkg/tester"
 	"v2pingo/pkg/types"
 )
 
@@ -643,5 +644,41 @@ func TestModelUpdateNoticeRendersOnForm(t *testing.T) {
 	view := next.(Model).View()
 	if strings.Contains(view, "Update available") {
 		t.Errorf("an empty notice must render nothing, got:\n%s", view)
+	}
+}
+
+// ProbeMsg shows per-probe live progress on the running screen before the
+// configuration finishes.
+func TestModel_ProbeMsgShowsLiveProgress(t *testing.T) {
+	m := NewModel([]string{"https://a.com/s"}, "https://cloudflare.com", 20, 15*time.Second)
+	m.screen = ScreenRunning
+	m.cfg = FormConfig{TargetURL: "https://cloudflare.com"}
+	cfg := types.ProxyConfig{Index: 1, Protocol: "vless", Host: "1.2.3.4", Port: 443}
+
+	next, _ := m.Update(ProbeMsg{Event: tester.ProbeEvent{
+		Config: cfg, Attempt: 1, Attempts: 3, Success: true,
+		Latency: 320 * time.Millisecond, StatusCode: 200,
+	}})
+	one := next.(Model)
+	view := one.View()
+	for _, want := range []string{"LIVE PROBES", "probe 1/3", "1.2.3.4:443", "320ms"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("running view missing %q:\n%s", want, view)
+		}
+	}
+	if one.tested != 0 {
+		t.Fatalf("probe progress must not change tested counter, got %d", one.tested)
+	}
+
+	next, _ = one.Update(ProbeMsg{Event: tester.ProbeEvent{
+		Config: cfg, Attempt: 2, Attempts: 3, Success: false,
+		Error: fmt.Errorf("timeout"),
+	}})
+	two := next.(Model)
+	view = two.View()
+	for _, want := range []string{"probe 2/3", "timeout"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("running view missing failed probe detail %q:\n%s", want, view)
+		}
 	}
 }

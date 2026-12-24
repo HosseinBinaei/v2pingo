@@ -74,18 +74,28 @@ type TestResult struct {
 	// LastError keeps the last probe error even when enough earlier probes
 	// succeeded for the node to count as healthy.
 	LastError string
-
-	// Optional throughput measurements. Speeds are in bytes per second.
-	SpeedTested      bool
-	DownloadSpeedBps float64
-	UploadSpeedBps   float64
-	DownloadBytes    int64
-	UploadBytes      int64
-	DownloadError    string
-	UploadError      string
 }
 
 // Is2xx reports whether the recorded HTTP status is a successful 2xx response.
 func (r TestResult) Is2xx() bool {
 	return r.StatusCode >= 200 && r.StatusCode < 300
+}
+
+// SpeedResult is the outcome of one post-run download/upload throughput test
+// against a proxy configuration. Speeds are in bytes per second. It carries
+// only sanitized metrics plus the parsed config; the raw share link stays in
+// Config.RawLink and is never written to detail rows.
+type SpeedResult struct {
+	Config           ProxyConfig
+	Success          bool
+	DownloadSuccess  bool
+	DownloadSpeedBps float64
+	DownloadBytes    int64
+	DownloadDuration time.Duration
+	DownloadError    string
+	UploadSuccess    bool
+	UploadSpeedBps   float64
+	UploadBytes      int64
+	UploadDuration   time.Duration
+	UploadError      string
 }

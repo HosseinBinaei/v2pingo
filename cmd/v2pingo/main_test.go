@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"v2pingo/pkg/subscription"
+	"v2pingo/pkg/tester"
 )
 
 // goExecutable returns the Go tool used to build the integration test binary.
@@ -830,7 +831,9 @@ func TestValidateTestFlags(t *testing.T) {
 		{"min-success above one", 3, 1.1, time.Second, 1, 1},
 		{"speed timeout zero", 3, 0.8, 0, 1, 1},
 		{"download size zero", 3, 0.8, time.Second, 0, 1},
+		{"download size above max", 3, 0.8, time.Second, tester.MaxSpeedDownloadBytes + 1, 1},
 		{"upload size negative", 3, 0.8, time.Second, 1, -1},
+		{"upload size above max", 3, 0.8, time.Second, 1, tester.MaxSpeedUploadBytes + 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

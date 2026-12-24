@@ -277,29 +277,97 @@ func TestDetailLineIncludesMetricsWithoutCredentials(t *testing.T) {
 			Port:     443,
 			RawLink:  "vless://secret-credentials@1.2.3.4:443#name",
 		},
-		Success:          true,
-		StatusCode:       200,
-		Attempts:         3,
-		Successes:        3,
-		SuccessRate:      1,
-		P50Latency:       120 * time.Millisecond,
-		P95Latency:       240 * time.Millisecond,
-		MaxLatency:       260 * time.Millisecond,
-		MinLatency:       110 * time.Millisecond,
-		TTFB:             90 * time.Millisecond,
-		Jitter:           25 * time.Millisecond,
-		Quality:          types.QualityHealthy,
-		SpeedTested:      true,
-		DownloadSpeedBps: 125000,
-		UploadSpeedBps:   62500,
+		Success:     true,
+		StatusCode:  200,
+		Attempts:    3,
+		Successes:   3,
+		SuccessRate: 1,
+		P50Latency:  120 * time.Millisecond,
+		P95Latency:  240 * time.Millisecond,
+		MaxLatency:  260 * time.Millisecond,
+		MinLatency:  110 * time.Millisecond,
+		TTFB:        90 * time.Millisecond,
+		Jitter:      25 * time.Millisecond,
+		Quality:     types.QualityHealthy,
 	})
 	if strings.Contains(line, "secret-credentials") || strings.Contains(line, "vless://") {
 		t.Fatalf("details row must never contain credentials/share links: %q", line)
 	}
-	for _, want := range []string{"| 7 | vless | 1.2.3.4:443 | healthy |", "3/3", "100%", "200", "120ms", "240ms", "260ms", "110ms", "90ms", "25ms", "1.00 Mbps", "0.50 Mbps"} {
+	for _, want := range []string{"| 7 | vless | 1.2.3.4:443 | healthy |", "3/3", "100%", "200", "120ms", "240ms", "260ms", "110ms", "90ms", "25ms"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("details row missing %q: %q", want, line)
 		}
+	}
+	if strings.Contains(header, "Down") || strings.Contains(header, "Up |") {
+		t.Errorf("main details header must not include speed columns: %q", header)
+	}
+}
+
+func TestSpeedDetailHeaderAndLineSanitized(t *testing.T) {
+	header := SpeedDetailHeader("https://speed.cloudflare.com/__down?bytes=1024", "https://speed.cloudflare.com/__up", 1024, 512)
+	for _, want := range []string{
+		"# v2pingo speed test report",
+		"Download URL: https://speed.cloudflare.com/__down?bytes=1024",
+		"Download payload: 1024 bytes",
+		"Upload URL: https://speed.cloudflare.com/__up",
+		"Upload payload: 512 bytes",
+		"| # | Protocol | Endpoint | Result | Down bytes | Down speed | Down time | Up bytes | Up speed | Up time | Error |",
+	} {
+		if !strings.Contains(header, want) {
+			t.Errorf("speed details header missing %q: %q", want, header)
+		}
+	}
+
+	line := SpeedDetailLine(types.SpeedResult{
+		Config: types.ProxyConfig{
+			Index:    3,
+			Protocol: "vless",
+			Host:     "1.2.3.4",
+			Port:     443,
+			RawLink:  "vless://secret-credentials@1.2.3.4:443#name",
+		},
+		Success:          true,
+		DownloadSuccess:  true,
+		UploadSuccess:    true,
+		DownloadBytes:    1024,
+		DownloadSpeedBps: 250000,
+		DownloadDuration: 420 * time.Millisecond,
+		UploadBytes:      512,
+		UploadSpeedBps:   125000,
+		UploadDuration:   210 * time.Millisecond,
+	})
+	if strings.Contains(line, "secret-credentials") || strings.Contains(line, "vless://") {
+		t.Fatalf("speed details row must never contain credentials/share links: %q", line)
+	}
+	for _, want := range []string{
+		"| 3 | vless | 1.2.3.4:443 | ok | 1024 | 2.00 Mbps | 420ms | 512 | 1.00 Mbps | 210ms | - |",
+	} {
+		if !strings.Contains(line, want) {
+			t.Errorf("speed details row missing %q: %q", want, line)
+		}
+	}
+
+	partial := SpeedDetailLine(types.SpeedResult{
+		Config:           types.ProxyConfig{Index: 4, Protocol: "vmess", Host: "5.6.7.8", Port: 80, RawLink: "vmess://secret"},
+		DownloadSuccess:  true,
+		DownloadBytes:    1024,
+		DownloadSpeedBps: 100000,
+		UploadError:      "HTTP 500 | \nboom",
+	})
+	if !strings.Contains(partial, "| partial |") || !strings.Contains(partial, "HTTP 500 \\|") || !strings.Contains(partial, "boom") {
+		t.Fatalf("partial speed row must be sanitized and include status/error: %q", partial)
+	}
+	if strings.Contains(partial, "vmess://") || strings.Contains(partial, "secret") {
+		t.Fatalf("partial speed row leaked raw link: %q", partial)
+	}
+
+	failed := SpeedDetailLine(types.SpeedResult{
+		Config:        types.ProxyConfig{Index: 5, Protocol: "ss", Host: "9.9.9.9", Port: 8388, RawLink: "ss://secret"},
+		DownloadError: "timeout",
+		UploadError:   "HTTP 502",
+	})
+	if !strings.Contains(failed, "| failed |") || !strings.Contains(failed, "download: timeout") || !strings.Contains(failed, "upload: HTTP 502") {
+		t.Fatalf("failed speed row missing result/errors: %q", failed)
 	}
 }
 

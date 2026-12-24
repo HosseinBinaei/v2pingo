@@ -82,9 +82,66 @@ func AppendLinks(filename string, links []string) error {
 // the raw results file).
 func DetailHeader(targetURL string) string {
 	return fmt.Sprintf("# v2pingo detailed report\n\nTarget: %s\nGenerated: %s\n\n"+
-		"| # | Protocol | Endpoint | Quality | 2xx/Probes | Rate | HTTP | p50 | p95 | Max | Min | TTFB | Jitter | Down | Up | Error |\n"+
-		"|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n",
+		"| # | Protocol | Endpoint | Quality | 2xx/Probes | Rate | HTTP | p50 | p95 | Max | Min | TTFB | Jitter | Error |\n"+
+		"|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n",
 		targetURL, time.Now().Format(time.RFC3339))
+}
+
+// SpeedDetailHeader returns the Markdown header for a post-run speed-test
+// details sidecar. Like the main report it never contains proxy share links.
+func SpeedDetailHeader(downloadURL, uploadURL string, downloadBytes, uploadBytes int64) string {
+	return fmt.Sprintf("# v2pingo speed test report\n\nDownload URL: %s\nDownload payload: %d bytes\nUpload URL: %s\nUpload payload: %d bytes\nGenerated: %s\n\n"+
+		"| # | Protocol | Endpoint | Result | Down bytes | Down speed | Down time | Up bytes | Up speed | Up time | Error |\n"+
+		"|---:|---|---|---|---:|---:|---:|---:|---:|---:|---|\n",
+		cleanHeaderURL(downloadURL), downloadBytes, cleanHeaderURL(uploadURL), uploadBytes, time.Now().Format(time.RFC3339))
+}
+
+// SpeedDetailLine renders one sanitized Markdown table row for a speed-test
+// result: protocol and endpoint only, never the raw share link or credentials.
+func SpeedDetailLine(res types.SpeedResult) string {
+	result := "failed"
+	switch {
+	case res.Success:
+		result = "ok"
+	case res.DownloadSuccess || res.UploadSuccess:
+		result = "partial"
+	}
+	var errs []string
+	if res.DownloadError != "" {
+		errs = append(errs, "download: "+res.DownloadError)
+	}
+	if res.UploadError != "" {
+		errs = append(errs, "upload: "+res.UploadError)
+	}
+	errText := "-"
+	if len(errs) > 0 {
+		errText = tableCell(strings.Join(errs, "; "))
+	}
+	return fmt.Sprintf("| %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |",
+		res.Config.Index,
+		tableCell(res.Config.Protocol),
+		tableCell(res.Config.Target()),
+		result,
+		formatBytesCell(res.DownloadBytes),
+		FormatSpeed(res.DownloadSpeedBps),
+		formatDetailDuration(res.DownloadDuration),
+		formatBytesCell(res.UploadBytes),
+		FormatSpeed(res.UploadSpeedBps),
+		formatDetailDuration(res.UploadDuration),
+		errText,
+	)
+}
+
+func formatBytesCell(n int64) string {
+	if n <= 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%d", n)
+}
+
+func cleanHeaderURL(value string) string {
+	value = strings.ReplaceAll(value, "\r", " ")
+	return strings.ReplaceAll(value, "\n", " ")
 }
 
 // DetailLine renders one sanitized Markdown table row for the detailed report.
@@ -117,23 +174,15 @@ func DetailLine(res types.TestResult) string {
 	ttfb := formatDetailDuration(res.TTFB)
 	jitter := formatDetailDuration(res.Jitter)
 
-	down := FormatSpeed(res.DownloadSpeedBps)
-	up := FormatSpeed(res.UploadSpeedBps)
 	errText := ""
 	if res.Error != nil {
 		errText = res.Error.Error()
-	}
-	if res.DownloadError != "" {
-		errText = appendErrText(errText, "download: "+res.DownloadError)
-	}
-	if res.UploadError != "" {
-		errText = appendErrText(errText, "upload: "+res.UploadError)
 	}
 	if errText == "" {
 		errText = "-"
 	}
 
-	return fmt.Sprintf("| %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |",
+	return fmt.Sprintf("| %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |",
 		res.Config.Index,
 		tableCell(res.Config.Protocol),
 		tableCell(res.Config.Target()),
@@ -147,17 +196,8 @@ func DetailLine(res types.TestResult) string {
 		minLatency,
 		ttfb,
 		jitter,
-		down,
-		up,
 		tableCell(errText),
 	)
-}
-
-func appendErrText(existing, extra string) string {
-	if existing == "" {
-		return extra
-	}
-	return existing + "; " + extra
 }
 
 func tableCell(value string) string {
@@ -175,36 +215,12 @@ func formatDetailDuration(d time.Duration) string {
 }
 
 func formatProbeMetrics(res types.TestResult) string {
-	var parts []string
-	if res.Attempts > 1 {
-		parts = append(parts, fmt.Sprintf("%d/%d probes (%.0f%%), p95 %v, jitter %v",
-			res.Successes, res.Attempts, res.SuccessRate*100,
-			res.P95Latency.Round(time.Millisecond), res.Jitter.Round(time.Millisecond)))
-	}
-	if res.SpeedTested {
-		if res.DownloadSpeedBps > 0 {
-			label := "DL " + FormatSpeed(res.DownloadSpeedBps)
-			if res.DownloadError != "" {
-				label += " (partial)"
-			}
-			parts = append(parts, label)
-		} else if res.DownloadError != "" {
-			parts = append(parts, "DL failed")
-		}
-		if res.UploadSpeedBps > 0 {
-			label := "UP " + FormatSpeed(res.UploadSpeedBps)
-			if res.UploadError != "" {
-				label += " (partial)"
-			}
-			parts = append(parts, label)
-		} else if res.UploadError != "" {
-			parts = append(parts, "UP failed")
-		}
-	}
-	if len(parts) == 0 {
+	if res.Attempts <= 1 {
 		return ""
 	}
-	return " [" + strings.Join(parts, "; ") + "]"
+	return fmt.Sprintf(" [%d/%d probes (%.0f%%), p95 %v, jitter %v]",
+		res.Successes, res.Attempts, res.SuccessRate*100,
+		res.P95Latency.Round(time.Millisecond), res.Jitter.Round(time.Millisecond))
 }
 
 func (r *Reporter) clearProgressLine() {

@@ -12,6 +12,7 @@ import (
 	"v2pingo/pkg/parser"
 	"v2pingo/pkg/paste"
 	"v2pingo/pkg/subscription"
+	"v2pingo/pkg/tester"
 	"v2pingo/pkg/types"
 )
 
@@ -23,7 +24,26 @@ const (
 	ScreenTypeFilter
 	ScreenRunning
 	ScreenDone
+	ScreenSpeedInput
+	ScreenSpeedRunning
 )
+
+// DoneStage tracks the post-run prompts shown on the done screen. The paste
+// decision always comes first; only once it is resolved (uploaded, skipped or
+// given up after a failure) does the optional speed-test offer appear.
+type DoneStage int
+
+const (
+	DoneStageIdle DoneStage = iota
+	DoneStagePastePrompt
+	DoneStagePasteRetry
+	DoneStagePasteUploading
+	DoneStageSpeedOffer
+)
+
+// speedOfferPrompt is the question shown on the done screen when offering the
+// optional post-run download/upload speed test.
+const speedOfferPrompt = "Run a download/upload speed test on the saved healthy links? [y/N]"
 
 // formLabels names the four form fields, in focus order.
 var formLabels = []string{
@@ -35,6 +55,16 @@ var formLabels = []string{
 
 // ResultMsg carries one finished proxy test into the BubbleTea loop.
 type ResultMsg struct{ Res types.TestResult }
+
+// ProbeMsg carries one finished health probe so the running view can show
+// live per-probe progress while a configuration is still being tested.
+type ProbeMsg struct{ Event tester.ProbeEvent }
+
+// logEntry is one pre-rendered live result row.
+type logEntry struct {
+	key  int
+	line string
+}
 
 // DoneMsg ends the run with final counters and the saved-file path; the done
 // screen uses them to decide whether to offer the paste upload question.
@@ -84,9 +114,42 @@ type StartTestsMsg struct {
 	Types []string
 }
 
+// StartSpeedMsg triggers the background speed-test goroutine on the done
+// screen's saved healthy links with the chosen payload sizes and destinations.
+type StartSpeedMsg struct {
+	DownloadURL   string
+	UploadURL     string
+	DownloadBytes int64
+	UploadBytes   int64
+	Timeout       time.Duration
+}
+
+// SpeedTotalMsg carries the number of links entering the speed test.
+type SpeedTotalMsg struct{ Total int }
+
+// SpeedResultMsg carries one finished speed test into the BubbleTea loop.
+type SpeedResultMsg struct{ Res types.SpeedResult }
+
+// SpeedDoneMsg ends the speed test and returns the UI to the done screen with
+// a persistent summary box. Notice is a fatal/non-fatal error text; Canceled
+// marks a user-stopped run whose partial results were saved.
+type SpeedDoneMsg struct {
+	Tested        int
+	Success       int
+	Failed        int
+	DownloadBytes int64
+	UploadBytes   int64
+	ResultsFile   string
+	DetailsFile   string
+	Elapsed       time.Duration
+	Notice        string
+	Canceled      bool
+}
+
 // Model is the single BubbleTea model for form, running, and done screens.
 type Model struct {
 	screen         Screen
+	doneStage      DoneStage
 	inputs         []textinput.Model
 	focus          int
 	formErr        string
@@ -103,9 +166,13 @@ type Model struct {
 	succeeded      int
 	failed         int
 	links          []string
-	recent         []string
+	recent         []logEntry
+	probeRecent    []string
 	savedFile      string
 	pasteLink      string
+	pasteFile      string
+	pasteForSpeed  bool
+	speedPasteLink string
 	pastePrompt    bool
 	pasteRetry     bool
 	pasteErr       string
@@ -120,6 +187,25 @@ type Model struct {
 	spinner        spinner.Model
 	width          int
 	height         int
+
+	// Post-run optional speed test state.
+	speedInputs    []textinput.Model
+	speedFocus     int
+	speedInputErr  string
+	speedDownBytes int64
+	speedUpBytes   int64
+	speedDownURL   string
+	speedUpURL     string
+	speedTotal     int
+	speedTested    int
+	speedSucceeded int
+	speedFailed    int
+	speedRecent    []string
+	speedStart     time.Time
+	speedElapsed   time.Duration
+	speedStopping  bool
+	speedSummary   *SpeedDoneMsg
+	speedNotice    string
 }
 
 // NewModel builds the form screen. subs are the preloaded subscription lines
@@ -164,8 +250,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		// The done screen may be waiting for a y/N answer; resolve it first so
 		// ordinary keys never fall through to navigation while it is pending.
-		if m.screen == ScreenDone && m.pastePrompt {
-			return m.resolvePastePrompt(msg)
+		if m.screen == ScreenDone {
+			if m.pastePrompt || m.doneStage == DoneStagePastePrompt || m.doneStage == DoneStagePasteRetry {
+				return m.resolvePastePrompt(msg)
+			}
+			if m.doneStage == DoneStageSpeedOffer {
+				return m.resolveSpeedOffer(msg)
+			}
+		}
+		if m.screen == ScreenSpeedInput {
+			return m.updateSpeedInputKeys(msg)
+		}
+		if m.screen == ScreenSpeedRunning {
+			return m.updateSpeedRunningKeys(msg)
 		}
 		if m.screen == ScreenTypeFilter {
 			return m.updateTypeFilterKeys(msg)
@@ -201,7 +298,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, func() tea.Msg { return FetchSourcesMsg{Cfg: cfg} }
 			}
 			if m.screen == ScreenDone {
+				if m.doneStage != DoneStageIdle {
+					// A paste upload or a prompt is still pending: Enter must
+					// not discard that state by starting a new run.
+					return m, nil
+				}
 				m.screen = ScreenForm
+				m.setDoneStage(DoneStageIdle)
+				m.resetSpeedState()
 				return m, nil
 			}
 			return m, nil
@@ -245,6 +349,24 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if bound != nil {
 			startTests(bound, msg.Cfg, m.opts, m.rawLinks, msg.Types)
 		}
+		m.probeRecent = nil
+		return m, nil
+	case StartSpeedMsg:
+		if m.speedStopping {
+			downBytes, upBytes := msg.DownloadBytes, msg.UploadBytes
+			return m, func() tea.Msg {
+				return SpeedDoneMsg{
+					DownloadBytes: downBytes,
+					UploadBytes:   upBytes,
+					Notice:        "speed test never started",
+					Canceled:      true,
+				}
+			}
+		}
+		if bound != nil {
+			links := append([]string(nil), m.links...)
+			startSpeedTests(bound, links, m.savedFile, msg, m.cfg.Workers)
+		}
 		return m, nil
 	case TotalMsg:
 		m.total = msg.Total
@@ -267,7 +389,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.succeeded++
 			if msg.Res.StatusCode >= 200 && msg.Res.StatusCode < 300 && msg.Res.Config.RawLink != "" {
 				m.links = append(m.links, msg.Res.Config.RawLink)
-				m.recent = append(m.recent, m.resultLine(msg.Res))
+				m.recent = append(m.recent, logEntry{key: msg.Res.Config.Index, line: m.resultLine(msg.Res)})
 				if len(m.recent) > 8 {
 					m.recent = m.recent[len(m.recent)-8:]
 				}
@@ -275,6 +397,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.failed++
+		return m, nil
+	case ProbeMsg:
+		m.probeRecent = append(m.probeRecent, m.probeLine(msg.Event))
+		if len(m.probeRecent) > 6 {
+			m.probeRecent = m.probeRecent[len(m.probeRecent)-6:]
+		}
 		return m, nil
 	case DoneMsg:
 		m.screen = ScreenDone
@@ -284,28 +412,87 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.notice = msg.Notice
 		m.pasteLink = ""
 		m.pasteErr = ""
-		m.pasteRetry = false
-		m.pasteUploading = false
+		m.pasteFile = ""
+		m.pasteForSpeed = false
+		m.probeRecent = nil
+		m.resetSpeedState()
+		hasSavedLinks := msg.SavedFile != "" && len(msg.Links) > 0
 		// Only ask when the run actually wrote a results file with healthy
 		// links; an interrupted partial DoneMsg carries no saved file.
-		m.pastePrompt = m.opts.AskPaste && msg.SavedFile != "" && len(msg.Links) > 0
+		switch {
+		case m.opts.AskPaste && hasSavedLinks:
+			m.setDoneStage(DoneStagePastePrompt)
+		case hasSavedLinks && m.opts.SpeedTest:
+			m.setDoneStage(DoneStageSpeedOffer)
+		default:
+			m.setDoneStage(DoneStageIdle)
+		}
 		return m, nil
 	case PasteDoneMsg:
-		m.pasteUploading = false
 		if msg.Err != nil {
 			// The upload failed: surface the reason and ask whether to try
 			// again instead of silently dropping the shareable link.
 			m.pasteErr = msg.Err.Error()
-			m.pasteRetry = true
-			m.pastePrompt = true
+			m.setDoneStage(DoneStagePasteRetry)
 			return m, nil
 		}
 		m.pasteErr = ""
-		m.pasteRetry = false
+		if m.pasteForSpeed {
+			// The speed-test results paste is settled; return to the speed
+			// summary without re-offering the speed test itself.
+			m.speedPasteLink = msg.Link
+			m.pasteForSpeed = false
+			m.pasteFile = ""
+			if msg.Link == "" {
+				m.speedNotice = "nothing to upload"
+			}
+			m.setDoneStage(DoneStageIdle)
+			return m, nil
+		}
 		m.pasteLink = msg.Link
 		if msg.Link == "" {
 			m.notice = "nothing to upload"
 		}
+		// Paste is resolved; now (and only now) offer the speed test.
+		m.offerSpeedTest()
+		return m, nil
+	case SpeedTotalMsg:
+		m.speedTotal = msg.Total
+		return m, nil
+	case SpeedResultMsg:
+		m.speedTested++
+		if msg.Res.Success {
+			m.speedSucceeded++
+		} else {
+			m.speedFailed++
+		}
+		m.speedRecent = append(m.speedRecent, m.speedResultLine(msg.Res))
+		if len(m.speedRecent) > 8 {
+			m.speedRecent = m.speedRecent[len(m.speedRecent)-8:]
+		}
+		return m, nil
+	case SpeedDoneMsg:
+		m.screen = ScreenDone
+		m.speedStopping = false
+		m.speedTested = msg.Tested
+		m.speedSucceeded = msg.Success
+		m.speedFailed = msg.Failed
+		m.speedElapsed = msg.Elapsed
+		summary := msg
+		m.speedSummary = &summary
+		m.speedPasteLink = ""
+		m.pasteForSpeed = false
+		m.pasteFile = ""
+		// Mirror the main-run behavior: offer to publish the speed-test
+		// results only when the user enabled paste and at least one link
+		// succeeded in both directions.
+		if m.opts.AskPaste && msg.ResultsFile != "" && msg.Success > 0 {
+			m.pasteForSpeed = true
+			m.pasteFile = msg.ResultsFile
+			m.setDoneStage(DoneStagePastePrompt)
+			return m, nil
+		}
+		m.setDoneStage(DoneStageIdle)
 		return m, nil
 	}
 	return m, nil
@@ -321,20 +508,278 @@ func (m Model) resolvePastePrompt(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	yes := strings.EqualFold(msg.String(), "y")
-	retrying := m.pasteRetry
-	m.pastePrompt = false
-	m.pasteRetry = false
+	retrying := m.pasteRetry || m.doneStage == DoneStagePasteRetry
 	if !yes {
 		if retrying {
 			m.notice = "paste upload failed: " + m.pasteErr
 		} else {
 			m.notice = "paste upload skipped"
 		}
+		if m.pasteForSpeed {
+			if retrying {
+				m.speedNotice = "paste upload failed: " + m.pasteErr
+			} else {
+				m.notice = "paste upload skipped"
+			}
+			m.pasteForSpeed = false
+			m.pasteFile = ""
+			m.setDoneStage(DoneStageIdle)
+			return m, nil
+		}
+		m.offerSpeedTest()
 		return m, nil
 	}
-	m.pasteUploading = true
 	m.notice = ""
-	return m, uploadResults(m.savedFile, m.opts.PasteEndpoint)
+	path := m.savedFile
+	if m.pasteFile != "" {
+		path = m.pasteFile
+	}
+	m.setDoneStage(DoneStagePasteUploading)
+	return m, uploadResults(path, m.opts.PasteEndpoint)
+}
+
+// setDoneStage updates the post-run prompt stage and keeps the legacy paste
+// booleans in sync for callers and tests that inspect them directly.
+func (m *Model) setDoneStage(stage DoneStage) {
+	m.doneStage = stage
+	m.pastePrompt = stage == DoneStagePastePrompt || stage == DoneStagePasteRetry
+	m.pasteRetry = stage == DoneStagePasteRetry
+	m.pasteUploading = stage == DoneStagePasteUploading
+}
+
+// targetURL returns the target of the current run. In real runs it comes from
+// the validated form config; direct DoneMsg tests may only have populated the
+// form's prefilled target input.
+func (m Model) targetURL() string {
+	if trimmed := strings.TrimSpace(m.cfg.TargetURL); trimmed != "" {
+		return trimmed
+	}
+	if len(m.inputs) > 1 {
+		return strings.TrimSpace(m.inputs[1].Value())
+	}
+	return ""
+}
+
+// offerSpeedTest moves to the speed-test yes/no question once the paste
+// decision is complete, but only when speed testing is enabled and the run
+// actually saved healthy links.
+func (m *Model) offerSpeedTest() {
+	if m.opts.SpeedTest && m.savedFile != "" && len(m.links) > 0 {
+		m.setDoneStage(DoneStageSpeedOffer)
+		return
+	}
+	m.setDoneStage(DoneStageIdle)
+}
+
+// resolveSpeedOffer answers the done-screen speed-test offer. Only y/yes
+// opens the payload-size form; every other key (including Enter) skips the
+// test without starting a new run. q/Ctrl+C still quit the program.
+func (m Model) resolveSpeedOffer(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "ctrl+c", "q":
+		return m, tea.Quit
+	}
+	if !strings.EqualFold(msg.String(), "y") {
+		m.setDoneStage(DoneStageIdle)
+		return m, nil
+	}
+	targetURL := m.targetURL()
+	downURL, upURL := tester.ResolveSpeedURLs(targetURL, m.opts.SpeedDownURL, m.opts.SpeedUpURL, tester.DefaultSpeedDownloadBytes)
+	if downURL == "" || upURL == "" {
+		m.setDoneStage(DoneStageIdle)
+		m.speedNotice = speedUnavailableNotice(targetURL, downURL, upURL)
+		return m, nil
+	}
+	m.speedNotice = ""
+	m.initSpeedInputs()
+	m.setDoneStage(DoneStageIdle)
+	m.screen = ScreenSpeedInput
+	return m, nil
+}
+
+func speedUnavailableNotice(targetURL, downURL, upURL string) string {
+	var missing []string
+	var flags []string
+	if downURL == "" {
+		missing = append(missing, "download URL")
+		flags = append(flags, "-speed-down-url")
+	}
+	if upURL == "" {
+		missing = append(missing, "upload URL")
+		flags = append(flags, "-speed-up-url")
+	}
+	return fmt.Sprintf("speed test unavailable for target %s: no %s (set %s for non-Cloudflare targets)",
+		targetURL, strings.Join(missing, " or "), strings.Join(flags, " / "))
+}
+
+// initSpeedInputs pre-fills the two payload size fields with the configured
+// defaults (or the package defaults when unset).
+func (m *Model) initSpeedInputs() {
+	down := m.opts.SpeedDownloadBytes
+	if tester.ValidateDownloadBytes(down) != nil {
+		down = tester.DefaultSpeedDownloadBytes
+	}
+	up := m.opts.SpeedUploadBytes
+	if tester.ValidateUploadBytes(up) != nil {
+		up = tester.DefaultSpeedUploadBytes
+	}
+	defaults := []struct {
+		placeholder string
+		value       string
+	}{
+		{"download size, e.g. 1MB", tester.FormatByteSize(down)},
+		{"upload size, e.g. 256KB", tester.FormatByteSize(up)},
+	}
+	m.speedInputs = make([]textinput.Model, len(defaults))
+	for i, d := range defaults {
+		ti := textinput.New()
+		ti.Placeholder = d.placeholder
+		ti.SetValue(d.value)
+		ti.Width = 24
+		if i == 0 {
+			ti.Focus()
+		}
+		m.speedInputs[i] = ti
+	}
+	m.speedFocus = 0
+	m.speedInputErr = ""
+}
+
+// updateSpeedInputKeys handles the two payload size inputs: Tab switches,
+// Enter validates both sizes and starts the test, Esc returns to the done
+// screen, Ctrl+C quits.
+func (m Model) updateSpeedInputKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "ctrl+c":
+		return m, tea.Quit
+	case "esc":
+		m.screen = ScreenDone
+		m.setDoneStage(DoneStageIdle)
+		return m, nil
+	case "tab", "shift+tab":
+		if len(m.speedInputs) == 2 {
+			m.speedInputs[m.speedFocus].Blur()
+			m.speedFocus = (m.speedFocus + 1) % len(m.speedInputs)
+			m.speedInputs[m.speedFocus].Focus()
+		}
+		m.speedInputErr = ""
+		return m, nil
+	case "enter":
+		if len(m.speedInputs) != 2 {
+			m.initSpeedInputs()
+		}
+		down, err := parseSpeedInput(m.speedInputs[0].Value(), "download", tester.ValidateDownloadBytes, tester.DefaultSpeedDownloadBytes)
+		if err != nil {
+			m.speedInputErr = err.Error()
+			return m, nil
+		}
+		up, err := parseSpeedInput(m.speedInputs[1].Value(), "upload", tester.ValidateUploadBytes, tester.DefaultSpeedUploadBytes)
+		if err != nil {
+			m.speedInputErr = err.Error()
+			return m, nil
+		}
+		m.speedInputErr = ""
+		return m.startSpeedSelection(down, up)
+	}
+	if len(m.speedInputs) == 0 {
+		m.initSpeedInputs()
+	}
+	var cmd tea.Cmd
+	m.speedInputs[m.speedFocus], cmd = m.speedInputs[m.speedFocus].Update(msg)
+	return m, cmd
+}
+
+func parseSpeedInput(input, label string, validate func(int64) error, defaultBytes int64) (int64, error) {
+	trimmed := strings.TrimSpace(input)
+	if trimmed == "" {
+		return defaultBytes, nil
+	}
+	n, err := tester.ParseByteSize(trimmed)
+	if err != nil {
+		return 0, fmt.Errorf("invalid %s size: %v", label, err)
+	}
+	if err := validate(n); err != nil {
+		return 0, fmt.Errorf("invalid %s size: %v", label, err)
+	}
+	return n, nil
+}
+
+// startSpeedSelection resolves the speed destinations for the chosen payload
+// sizes, switches to the speed-running screen, and emits the StartSpeedMsg
+// that launches the background goroutine.
+func (m Model) startSpeedSelection(downBytes, upBytes int64) (tea.Model, tea.Cmd) {
+	targetURL := m.targetURL()
+	downURL, upURL := tester.ResolveSpeedURLs(targetURL, m.opts.SpeedDownURL, m.opts.SpeedUpURL, downBytes)
+	if downURL == "" || upURL == "" {
+		m.screen = ScreenDone
+		m.setDoneStage(DoneStageIdle)
+		m.speedNotice = speedUnavailableNotice(targetURL, downURL, upURL)
+		return m, nil
+	}
+	m.speedDownBytes, m.speedUpBytes = downBytes, upBytes
+	m.speedDownURL, m.speedUpURL = downURL, upURL
+	m.speedTotal = len(m.links)
+	m.speedTested, m.speedSucceeded, m.speedFailed = 0, 0, 0
+	m.speedRecent = nil
+	m.speedStart = time.Now()
+	m.speedElapsed = 0
+	m.speedStopping = false
+	m.speedSummary = nil
+	m.speedNotice = ""
+	m.speedPasteLink = ""
+	m.speedInputErr = ""
+	m.screen = ScreenSpeedRunning
+	return m, func() tea.Msg {
+		return StartSpeedMsg{
+			DownloadURL:   downURL,
+			UploadURL:     upURL,
+			DownloadBytes: downBytes,
+			UploadBytes:   upBytes,
+			Timeout:       m.opts.SpeedTimeout,
+		}
+	}
+}
+
+// updateSpeedRunningKeys lets q/Ctrl+C stop the speed test and save partial
+// results; every other key is ignored while the speed pool runs.
+func (m Model) updateSpeedRunningKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "q", "ctrl+c":
+		return m.cancelSpeed()
+	}
+	return m, nil
+}
+
+// cancelSpeed stops the in-flight speed test exactly once and marks the
+// stopping state; the background goroutine still sends the final SpeedDoneMsg.
+func (m Model) cancelSpeed() (tea.Model, tea.Cmd) {
+	if m.speedStopping {
+		return m, nil
+	}
+	if boundSpeedCancel != nil {
+		boundSpeedCancel()
+	}
+	m.speedStopping = true
+	return m, nil
+}
+
+// resetSpeedState clears everything belonging to a previous speed test so a
+// new run or a fresh done screen starts clean.
+func (m *Model) resetSpeedState() {
+	m.speedInputs = nil
+	m.speedFocus = 0
+	m.speedInputErr = ""
+	m.speedDownBytes, m.speedUpBytes = 0, 0
+	m.speedDownURL, m.speedUpURL = "", ""
+	m.speedTotal = 0
+	m.speedTested, m.speedSucceeded, m.speedFailed = 0, 0, 0
+	m.speedRecent = nil
+	m.speedStart = time.Time{}
+	m.speedElapsed = 0
+	m.speedStopping = false
+	m.speedSummary = nil
+	m.speedNotice = ""
+	m.speedPasteLink = ""
 }
 
 // updateTypeFilterKeys handles the type-selection screen: Ctrl+C always quits,
@@ -378,6 +823,7 @@ func (m Model) updateTypeFilterKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.screen = ScreenRunning
 		m.start = time.Now()
 		m.warning = ""
+		m.probeRecent = nil
 		return m, func() tea.Msg { return StartTestsMsg{Cfg: m.cfg, Types: selected} }
 	}
 	return m, nil
@@ -444,19 +890,26 @@ func (m Model) resultLine(res types.TestResult) string {
 	if res.Attempts > 1 {
 		line += "  " + dimStyle.Render(fmt.Sprintf("%d/%d probes", res.Successes, res.Attempts))
 	}
-	if res.SpeedTested {
-		speed := ""
-		if res.DownloadSpeedBps > 0 {
-			speed += fmt.Sprintf("↓ %.2f Mbps ", res.DownloadSpeedBps*8/1e6)
-		}
-		if res.UploadSpeedBps > 0 {
-			speed += fmt.Sprintf("↑ %.2f Mbps", res.UploadSpeedBps*8/1e6)
-		}
-		if speed != "" {
-			line += "  " + dimStyle.Render(strings.TrimSpace(speed))
-		}
-	}
 	return line
+}
+
+// probeLine renders one live probe event for the running dashboard, showing
+// the probe number and its outcome so progress is visible before a config
+// finishes all of its probes.
+func (m Model) probeLine(ev tester.ProbeEvent) string {
+	mark := okStyle.Render("✓ ")
+	detail := softStyle.Render(ev.Latency.Round(time.Millisecond).String())
+	if !ev.Success {
+		mark = errStyle.Render("✗ ")
+		reason := "failed"
+		if ev.Error != nil {
+			reason = ev.Error.Error()
+		}
+		detail = errStyle.Render(clip(reason, 48))
+	}
+	return mark + valueStyle.Render(fmt.Sprintf("%-10s", ev.Config.Protocol)) +
+		dimStyle.Render(ev.Config.Target()) + "  " +
+		dimStyle.Render(fmt.Sprintf("probe %d/%d", ev.Attempt, ev.Attempts)) + "  " + detail
 }
 
 // View renders the active screen.
@@ -468,6 +921,10 @@ func (m Model) View() string {
 		return m.viewRunning()
 	case ScreenDone:
 		return m.viewDone()
+	case ScreenSpeedInput:
+		return m.viewSpeedInput()
+	case ScreenSpeedRunning:
+		return m.viewSpeedRunning()
 	default:
 		return m.viewForm()
 	}
@@ -567,7 +1024,7 @@ func (m Model) viewTypeFilter() string {
 	}
 
 	lines := []string{
-		m.header(w, accentStyle.Render("● TYPE FILTER"), "filter by config type · "+m.cfg.TargetURL),
+		m.header(w, accentStyle.Render("● TYPE FILTER"), "filter by config type · "+m.targetURL()),
 		box("Config types", w, 0, body...),
 	}
 	if m.warning != "" {
@@ -590,9 +1047,10 @@ func (m Model) viewRunning() string {
 	right := m.progressLines(innerWidth(rightW))
 
 	lines := []string{
-		m.header(w, accentStyle.Render("● RUNNING"), "mission control · "+m.cfg.TargetURL),
+		m.header(w, accentStyle.Render("● RUNNING"), "mission control · "+m.targetURL()),
 		joinColumns(leftW, rightW, stacked, "Status", left, "Progress", right),
 		m.metricRow(w),
+		box("Live probes", w, 0, m.probeLines()...),
 		box("Live results", w, 0, m.logLines()...),
 	}
 	if m.warning != "" {
@@ -617,7 +1075,7 @@ func (m Model) statusLines(contentW int) []string {
 		"",
 		accentStyle.Render(fmt.Sprintf("%d / %d", m.tested, m.total)) + "  " + labelStyle.Render("CONFIGS"),
 		"",
-		kv("TARGET", m.cfg.TargetURL, contentW),
+		kv("TARGET", m.targetURL(), contentW),
 		kv("WORKERS", fmt.Sprintf("%d", m.cfg.Workers), contentW),
 		kv("TIMEOUT", m.cfg.Timeout.String(), contentW),
 	}
@@ -655,13 +1113,17 @@ func (m Model) viewDone() string {
 	left := m.resultLines(innerWidth(leftW))
 	right := m.breakdownLines(innerWidth(rightW))
 
-	return strings.Join([]string{
-		m.header(w, okStyle.Render("✔ COMPLETE"), "run finished · "+m.cfg.TargetURL),
+	lines := []string{
+		m.header(w, okStyle.Render("✔ COMPLETE"), "run finished · "+m.targetURL()),
 		joinColumns(leftW, rightW, stacked, "Result", left, "Breakdown", right),
 		m.metricRow(w),
 		box("Share", w, 0, m.shareLines()...),
-		hintStyle.Render(m.footerHint()),
-	}, "\n")
+	}
+	if m.speedBoxVisible() {
+		lines = append(lines, box("Speed test", w, 0, m.speedLines()...))
+	}
+	lines = append(lines, hintStyle.Render(m.footerHint()))
+	return strings.Join(lines, "\n")
 }
 
 // resultLines builds the left panel of the done dashboard.
@@ -677,7 +1139,7 @@ func (m Model) resultLines(contentW int) []string {
 		"",
 		okStyle.Render(fmt.Sprintf("%d / %d", m.succeeded, m.tested)) + "  " + labelStyle.Render("HEALTHY"),
 		"",
-		kv("TARGET", m.cfg.TargetURL, contentW),
+		kv("TARGET", m.targetURL(), contentW),
 		kv("SAVED", saved, contentW),
 	}
 }
@@ -699,23 +1161,13 @@ func (m Model) breakdownLines(contentW int) []string {
 	}
 }
 
-// metricRow renders the four stat cards shown on the running and done screens.
-func (m Model) metricRow(w int) string {
-	elapsed := m.elapsed
-	if m.screen == ScreenRunning && !m.start.IsZero() {
-		elapsed = time.Since(m.start)
-	}
-	cards := [4]struct {
-		label string
-		value string
-		style lipgloss.Style
-	}{
-		{"Elapsed", humanDuration(elapsed), accentStyle},
-		{"Workers", fmt.Sprintf("%d", m.cfg.Workers), accentStyle},
-		{"Success", fmt.Sprintf("%d", m.succeeded), okStyle},
-		{"Failed", fmt.Sprintf("%d", m.failed), errStyle},
-	}
-
+// metricCardsRow lays out four stat cards in one row, or a 2x2 grid on narrow
+// terminals.
+func metricCardsRow(w int, cards [4]struct {
+	label string
+	value string
+	style lipgloss.Style
+}) string {
 	if w < twoColumnMin {
 		cw := (w - 1) / 2
 		row1 := lipgloss.JoinHorizontal(lipgloss.Top,
@@ -734,13 +1186,270 @@ func (m Model) metricRow(w int) string {
 		metricCard(cards[3].label, cards[3].value, cw, cards[3].style))
 }
 
+// metricRow renders the four stat cards shown on the running and done screens.
+func (m Model) metricRow(w int) string {
+	elapsed := m.elapsed
+	if m.screen == ScreenRunning && !m.start.IsZero() {
+		elapsed = time.Since(m.start)
+	}
+	return metricCardsRow(w, [4]struct {
+		label string
+		value string
+		style lipgloss.Style
+	}{
+		{"Elapsed", humanDuration(elapsed), accentStyle},
+		{"Workers", fmt.Sprintf("%d", m.cfg.Workers), accentStyle},
+		{"Success", fmt.Sprintf("%d", m.succeeded), okStyle},
+		{"Failed", fmt.Sprintf("%d", m.failed), errStyle},
+	})
+}
+
+// speedMetricRow renders the speed-running stat cards: chosen download/upload
+// payload sizes and the success/failure counters.
+func (m Model) speedMetricRow(w int) string {
+	return metricCardsRow(w, [4]struct {
+		label string
+		value string
+		style lipgloss.Style
+	}{
+		{"Down", tester.FormatByteSize(m.speedDownBytes), accentStyle},
+		{"Up", tester.FormatByteSize(m.speedUpBytes), accentStyle},
+		{"Success", fmt.Sprintf("%d", m.speedSucceeded), okStyle},
+		{"Failed", fmt.Sprintf("%d", m.speedFailed), errStyle},
+	})
+}
+
 // logLines returns the live result rows, or a placeholder before the first one.
 func (m Model) logLines() []string {
 	if len(m.recent) == 0 {
 		return []string{dimStyle.Render("waiting for the first healthy configuration…")}
 	}
 	out := make([]string, 0, len(m.recent))
-	out = append(out, m.recent...)
+	for _, entry := range m.recent {
+		out = append(out, entry.line)
+	}
+	return out
+}
+
+// probeLines returns the recent live probe rows, or a placeholder before the
+// first probe finishes.
+func (m Model) probeLines() []string {
+	if len(m.probeRecent) == 0 {
+		return []string{dimStyle.Render("waiting for the first probe…")}
+	}
+	out := make([]string, 0, len(m.probeRecent))
+	out = append(out, m.probeRecent...)
+	return out
+}
+
+// speedBoxVisible reports whether the done screen should render the speed
+// test panel: it is shown while the offer is pending, when a test was
+// unavailable, and after a speed test produced a summary.
+func (m Model) speedBoxVisible() bool {
+	return m.doneStage == DoneStageSpeedOffer || m.speedNotice != "" || m.speedSummary != nil
+}
+
+// speedLines renders the done-screen speed test panel.
+func (m Model) speedLines() []string {
+	var lines []string
+	if m.doneStage == DoneStageSpeedOffer {
+		lines = append(lines, valueStyle.Render(speedOfferPrompt)+dimStyle.Render("(y = choose sizes and test · any other key = skip · q = quit)"))
+	}
+	if m.speedNotice != "" {
+		if len(lines) > 0 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, warnStyle.Render("⚠ "+m.speedNotice))
+	}
+	if s := m.speedSummary; s != nil {
+		if len(lines) > 0 {
+			lines = append(lines, "")
+		}
+		switch {
+		case s.Notice != "":
+			lines = append(lines, errStyle.Render("✖ "+s.Notice))
+		case s.Canceled:
+			lines = append(lines, warnStyle.Render("■ speed test stopped — partial results saved"))
+		default:
+			lines = append(lines, okStyle.Render(fmt.Sprintf("✔ speed test complete: %d/%d succeeded", s.Success, s.Tested)))
+		}
+		contentW := innerWidth(m.frameWidth())
+		lines = append(lines, kv("DOWN", tester.FormatByteSize(s.DownloadBytes), contentW))
+		lines = append(lines, kv("UP", tester.FormatByteSize(s.UploadBytes), contentW))
+		lines = append(lines, kv("FAILED", fmt.Sprintf("%d", s.Failed), contentW))
+		lines = append(lines, kv("ELAPSED", humanDuration(s.Elapsed), contentW))
+		if s.ResultsFile != "" {
+			lines = append(lines, kv("RESULTS", s.ResultsFile, contentW))
+		}
+		if s.DetailsFile != "" {
+			lines = append(lines, kv("DETAILS", s.DetailsFile, contentW))
+		}
+		if m.speedPasteLink != "" {
+			lines = append(lines, kv("PASTE", m.speedPasteLink, contentW))
+		}
+	}
+	return lines
+}
+
+// speedResultLine renders one sanitized live speed-result row.
+func (m Model) speedResultLine(res types.SpeedResult) string {
+	if res.Success {
+		return okStyle.Render("✓ ") +
+			valueStyle.Render(fmt.Sprintf("%-10s", res.Config.Protocol)) +
+			dimStyle.Render(res.Config.Target()) + "  " +
+			softStyle.Render(fmt.Sprintf("↓ %.2f Mbps  ↑ %.2f Mbps", res.DownloadSpeedBps*8/1e6, res.UploadSpeedBps*8/1e6)) + "  " +
+			dimStyle.Render(fmt.Sprintf("%d B / %d B", res.DownloadBytes, res.UploadBytes))
+	}
+	var parts []string
+	if res.DownloadSuccess {
+		parts = append(parts, fmt.Sprintf("↓ %.2f Mbps", res.DownloadSpeedBps*8/1e6))
+	} else {
+		reason := res.DownloadError
+		if reason == "" {
+			reason = "failed"
+		}
+		parts = append(parts, "down: "+reason)
+	}
+	if res.UploadSuccess {
+		parts = append(parts, fmt.Sprintf("↑ %.2f Mbps", res.UploadSpeedBps*8/1e6))
+	} else {
+		reason := res.UploadError
+		if reason == "" {
+			reason = "failed"
+		}
+		parts = append(parts, "up: "+reason)
+	}
+	return errStyle.Render("✖ ") +
+		valueStyle.Render(fmt.Sprintf("%-10s", res.Config.Protocol)) +
+		dimStyle.Render(res.Config.Target()) + "  " +
+		errStyle.Render(strings.Join(parts, "; "))
+}
+
+// speedElapsedNow returns live elapsed time while running, or the stored
+// elapsed duration otherwise.
+func (m Model) speedElapsedNow() time.Duration {
+	if m.screen == ScreenSpeedRunning && !m.speedStart.IsZero() {
+		return time.Since(m.speedStart)
+	}
+	return m.speedElapsed
+}
+
+// viewSpeedInput renders the two payload size inputs for the post-run speed
+// test.
+func (m Model) viewSpeedInput() string {
+	w := m.frameWidth()
+	inner := innerWidth(w)
+
+	downTarget := strings.TrimSpace(m.opts.SpeedDownURL)
+	if downTarget == "" {
+		downTarget = "auto (Cloudflare)"
+	}
+	upTarget := strings.TrimSpace(m.opts.SpeedUpURL)
+	if upTarget == "" {
+		upTarget = "auto (Cloudflare)"
+	}
+
+	var fields []string
+	for i, label := range []string{"Download size", "Upload size"} {
+		var view string
+		if i < len(m.speedInputs) {
+			view = m.speedInputs[i].View()
+		}
+		cursor := "  "
+		if i == m.speedFocus {
+			cursor = accentStyle.Render("▸ ")
+		}
+		fields = append(fields, cursor+labelStyle.Render(fmt.Sprintf("%-16s", label))+view)
+	}
+	fields = append(fields, "", hintStyle.Render(clip(fmt.Sprintf("max download %s · max upload %s · blank = default",
+		tester.FormatByteSize(tester.MaxSpeedDownloadBytes), tester.FormatByteSize(tester.MaxSpeedUploadBytes)), inner)))
+	if m.speedInputErr != "" {
+		fields = append(fields, "", errStyle.Render("✖ "+clip(m.speedInputErr, inner-2)))
+	}
+
+	lines := []string{
+		m.header(w, accentStyle.Render("● SPEED TEST"), "choose download/upload sizes · "+m.targetURL()),
+		box("Destination", w, 0,
+			kv("TARGET", m.targetURL(), inner),
+			kv("DOWN URL", downTarget, inner),
+			kv("UP URL", upTarget, inner),
+			kv("LINKS", fmt.Sprintf("%d saved", len(m.links)), inner),
+		),
+		box("Payload sizes", w, 0, fields...),
+		hintStyle.Render("Tab = switch field · Enter = start speed test · Esc = back · Ctrl+C = quit"),
+	}
+	return strings.Join(lines, "\n")
+}
+
+// viewSpeedRunning renders the live speed-test dashboard.
+func (m Model) viewSpeedRunning() string {
+	w := m.frameWidth()
+
+	leftW, rightW, stacked := columnWidths(w)
+	left := m.speedStatusLines(innerWidth(leftW))
+	right := m.speedProgressLines(innerWidth(rightW))
+
+	lines := []string{
+		m.header(w, accentStyle.Render("● SPEED TEST"), "testing saved links · "+m.targetURL()),
+		joinColumns(leftW, rightW, stacked, "Status", left, "Progress", right),
+		m.speedMetricRow(w),
+		box("Live speed results", w, 0, m.speedLogLines()...),
+	}
+	if m.speedStopping {
+		lines = append(lines, hintStyle.Render("stopping speed test — saving partial results, the summary follows…"))
+	} else {
+		lines = append(lines, hintStyle.Render("q / Ctrl+C = stop speed test and save partial results"))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// speedStatusLines builds the left panel of the speed-running dashboard.
+func (m Model) speedStatusLines(contentW int) []string {
+	state := "▌ SPEED TEST "
+	if m.speedStopping {
+		state = "▌ STOPPING "
+	}
+	return []string{
+		accentStyle.Render(state) + m.spinner.View(),
+		"",
+		accentStyle.Render(fmt.Sprintf("%d / %d", m.speedTested, m.speedTotal)) + "  " + labelStyle.Render("LINKS"),
+		"",
+		kv("TARGET", m.targetURL(), contentW),
+		kv("DOWN", m.speedDownURL, contentW),
+		kv("UP", m.speedUpURL, contentW),
+		kv("WORKERS", fmt.Sprintf("%d", m.cfg.Workers), contentW),
+	}
+}
+
+// speedProgressLines builds the right panel of the speed-running dashboard.
+func (m Model) speedProgressLines(contentW int) []string {
+	pct := 0.0
+	if m.speedTotal > 0 {
+		pct = float64(m.speedTested) / float64(m.speedTotal)
+	}
+	barW := contentW - 7
+	if barW < 8 {
+		barW = 8
+	}
+	return []string{
+		progressBar(pct, barW) + "  " + accentStyle.Render(fmt.Sprintf("%3d%%", int(pct*100))),
+		"",
+		kv("SUCCESS", fmt.Sprintf("%d", m.speedSucceeded), contentW),
+		kv("FAILED", fmt.Sprintf("%d", m.speedFailed), contentW),
+		kv("ELAPSED", humanDuration(m.speedElapsedNow()), contentW),
+		kv("DOWN", tester.FormatByteSize(m.speedDownBytes), contentW),
+		kv("UP", tester.FormatByteSize(m.speedUpBytes), contentW),
+	}
+}
+
+// speedLogLines returns the live speed result rows with a placeholder before
+// the first result arrives.
+func (m Model) speedLogLines() []string {
+	if len(m.speedRecent) == 0 {
+		return []string{dimStyle.Render("waiting for the first speed result…")}
+	}
+	out := make([]string, 0, len(m.speedRecent))
+	out = append(out, m.speedRecent...)
 	return out
 }
 
@@ -782,6 +1491,8 @@ func (m Model) footerHint() string {
 		return "y = retry upload · any other key = give up · q = quit"
 	case m.pastePrompt:
 		return "y = upload · any other key = skip · q = quit"
+	case m.doneStage == DoneStageSpeedOffer:
+		return "y = choose sizes and test · any other key = skip · q = quit"
 	default:
 		return "Enter = new run · q = quit"
 	}

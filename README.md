@@ -50,13 +50,20 @@ concurrency and timeout controls.
   (default 3) to measure success rate, p50/p95/min/max latency, TTFB and jitter. A node counts as healthy
   only when at least one probe returns HTTP **2xx** *and* its success rate meets the threshold
   (default 50%, i.e. a majority: 2 of 3 probes). Flaky nodes are reported separately and are never saved.
-- **Optional throughput measurement:** healthy nodes can also be measured for download and upload
-  throughput. When the target is a Cloudflare URL the Cloudflare speed endpoints are selected
-  automatically; `-speed-down-url` / `-speed-up-url` override them for other targets, and
-  `-speed=false` disables the extra step. This exposes upload bottlenecks that a single GET hides.
+  The first probe gets the full first-probe budget; if it succeeds the remaining probes run in
+  parallel, otherwise each retry is capped at 4s and the test stops once the outcome can no longer
+  change (for example after two failures at the default threshold). The running TUI also shows
+  each probe live as it finishes.
+- **Optional post-run speed test:** after the health results are reported and saved, an optional
+  second pass can measure download and upload throughput on the saved healthy links, so it never
+  delays the health results. You choose both payload sizes. When the target is a Cloudflare URL
+  the Cloudflare speed endpoints are selected automatically with the chosen download size;
+  `-speed-down-url` / `-speed-up-url` override them for other targets, and `-speed=false`
+  disables the offer. This exposes upload bottlenecks that a single GET hides.
 - **Sanitized detailed report:** every run writes a sidecar `results_*.md.details.md` table with
-  per-node quality, probe counts, p50/p95/min/max latency, TTFB, jitter, HTTP status, throughput
-  and failure reason — without any credentials or share links.
+  per-node quality, probe counts, p50/p95/min/max latency, TTFB, jitter, HTTP status and failure
+  reason — without any credentials or share links. The post-run speed test writes its own
+  sanitized report.
 - **Multiple protocol support:**
   - **VLESS:** TCP, WebSocket, gRPC, TLS, Reality (`pbk`, `sid`, `fp`), and Vision flow
     (`xtls-rprx-vision`).
@@ -89,8 +96,9 @@ concurrency and timeout controls.
 - **Controlled concurrency & timeouts:**
   - Fixed worker pool (default: `200` concurrent workers).
   - Strict per-config context timeouts (default: `30s`) covering the handshake, connection setup
-    and all health probes of that config (the budget is split fairly across probes so one hanging
-    request cannot starve the rest). Speed tests use their own `-speed-timeout` (default `8s`).
+    and all health probes of that config. The first probe gets its share of the budget, later
+    probes are capped at `4s`, and probing stops early when the outcome is already decided. Speed
+    tests use their own `-speed-timeout` (default `8s`).
   - Safe resource cleanup (`defer` for box instances, transports, idle connections and HTTP
     bodies).
 - **Clean, sanitized output:**
@@ -120,6 +128,29 @@ concurrency and timeout controls.
   - Skip the question entirely with `-paste=false`, or point it at another paste service with
     `-paste-url` (a custom endpoint is used alone, without the built-in fallbacks).
   - The TUI shows the same questions on its done screen.
+- **Opt-in post-run speed test:**
+  - After the results are saved and the paste decision is finished (uploaded, skipped, disabled,
+    or given up after a failed retry), the tool asks whether to run a download/upload speed test
+    on the saved healthy links. Declining (or non-interactive EOF) leaves the run unchanged.
+  - Answering yes asks for a download size and an upload size using free-form byte values or
+    `B`/`KB`/`KiB`/`MB`/`MiB` suffixes (powers of 1024). Defaults are `1MB` down and `256KB` up;
+    the maximums are `64MB` down and `16MB` up (`-speed-down-bytes` / `-speed-up-bytes` change
+    the defaults). Invalid answers are re-prompted and EOF aborts cleanly. Each direction uses
+    `-speed-timeout` (default `8s`).
+  - The test runs both directions through every saved healthy link without repeating health
+    probes, using the configured workers. A link is saved to the speed results file only when
+    both download and upload succeed.
+  - The destinations use explicit `-speed-down-url` / `-speed-up-url` overrides first; otherwise
+    Cloudflare targets (`cloudflare.com` and subdomains) auto-select
+    `https://speed.cloudflare.com/__down?bytes=<chosen download bytes>` and
+    `https://speed.cloudflare.com/__up`. Other targets without both URLs show an unavailable
+    message naming the missing flags.
+  - Successful links are written to `results_*.md.speed-<down>-<up>.md` with a sanitized
+    `.speed-<down>-<up>.details.md` sidecar for all results (for example
+    `.speed-1m-256k.md`); the original results and details files are never modified. In the TUI,
+    `q` / Ctrl+C cancels only the speed test and saves partial results.
+  - After the speed test finishes, the tool asks the same paste question for its results file
+    (when paste is enabled, at least one link succeeded, and you answer yes).
 
 ---
 
@@ -423,6 +454,51 @@ Skip the question altogether, or send it to another paste service that follows t
 > The uploaded file contains working proxy share links (credentials included) and the paste
 > link is public, so only answer yes when you intend to share them.
 
+### 7. Optional post-run download/upload speed test
+
+After the results are saved and the paste question is resolved (uploaded, skipped, disabled, or
+given up after a failed retry), `v2pingo` offers one more optional check on the saved healthy links:
+
+```text
+Run a download/upload speed test on the saved healthy links? [y/N]: y
+Download size [1MB]: 1MB
+Upload size [256KB]: 256KB
+Running speed test (down 1MB, up 256KB) on 42 saved link(s) via https://speed.cloudflare.com/__down?bytes=1048576 and https://speed.cloudflare.com/__up...
+[✓ SPEED] [vless] 203.0.113.10:443 - ↓ 12.40 Mbps (1048576 B), ↑ 8.20 Mbps (262144 B)
+Speed test complete: 37/42 succeeded, 5 failed (down 1MB, up 256KB, 1.2s).
+Speed results: results/results_20261009_183039.md.speed-1m-256k.md
+Speed details: results/results_20261009_183039.md.speed-1m-256k.details.md
+```
+
+- The test runs only on the links already saved from healthy configs; health probes are not
+  repeated. Each config measures download and upload; a config is healthy/saved in the speed
+  results file only when both directions succeed.
+- Sizes are free-form: a byte count or a `B`, `KB`, `KiB`, `MB`, `MiB`, `K` or `M` suffix
+  (powers of 1024). Defaults are `1MB` download and `256KB` upload; caps are `64MB` download
+  and `16MB` upload. A blank input uses the default. Invalid answers are re-prompted; EOF aborts
+  cleanly. `-speed-down-bytes` / `-speed-up-bytes` set the prompt defaults, and each direction
+  uses `-speed-timeout` (default `8s`); raise it for large sizes. The concurrency is the same
+  `-c` / TUI workers value used for the main run.
+- Destinations: explicit `-speed-down-url` / `-speed-up-url` win when set. Otherwise Cloudflare
+  targets (`cloudflare.com` and subdomains) auto-select
+  `https://speed.cloudflare.com/__down?bytes=<download bytes>` and
+  `https://speed.cloudflare.com/__up`. Other targets without both explicit URLs print an
+  unavailable message naming the missing flags instead of silently using a hardcoded domain.
+- Outputs are separate from the originals:
+  - `results_*.md.speed-<down>-<up>.md` — raw links whose test succeeded in both directions
+    (empty when none succeeded). Size slugs look like `1m`, `256k` or `512b`, so the defaults
+    above produce `.speed-1m-256k.md`.
+  - matching `.speed-<down>-<up>.details.md` — sanitized results table (result, per-direction
+    bytes/speed/time and error, never credentials or raw share links) for every tested config.
+- Once the speed test finishes, the tool asks the same paste question for its results file
+  (`results_*.md.speed-<down>-<up>.md`) when paste is enabled and at least one link succeeded.
+  In the TUI the link is shown in the speed test panel.
+- Answering anything other than `y` / `yes` (or EOF in non-interactive runs) prints
+  `Skipped speed test.` and exits exactly like before. In the TUI, answering no keeps the done
+  screen in its normal `Enter = new run · q = quit` state; while the speed test is running,
+  `q` / Ctrl+C stops only the speed test, saves partial results, and returns to the done screen
+  with a summary.
+
 ---
 
 ## How a test works (two-phase)
@@ -439,16 +515,20 @@ every dead node:
 2. **Phase 2 — end-to-end HTTP probes.** An ephemeral in-process sing-box `Box` is created once
    with a single outbound (or WireGuard endpoint), an `http.Client` is routed through that
    outbound's `DialContext` with keep-alives disabled, and independent `GET` requests are sent to
-   the target URL (default **3**, `-attempts`). Every probe must return an HTTP **2xx** status to
-   count as successful; a non-2xx response, timeout, TLS/DNS error or body-read failure is a
-   failed probe. The result records:
+   the target URL (default **3**, `-attempts`). The first probe gets the full first-probe budget
+   and carries the handshake cost. When it succeeds, the remaining probes run in parallel; when it
+   fails, each retry is capped at `4s` and probing stops once enough probes failed that the node
+   cannot reach `-min-success` (so two failed probes end the default 3-probe test). Every probe
+   must return an HTTP **2xx** status to count as successful; a non-2xx response, timeout,
+   TLS/DNS error or body-read failure is a failed probe. The result records:
    - `attempts`, successful probe count and success rate;
    - p50, p95, min/max latency, median TTFB and jitter (standard deviation);
    - quality: `healthy`, `flaky`, `dead`, `core-error` (sing-box rejected the config) or
-     `unreachable` (TCP precheck failed);
-   - optional download/upload throughput for healthy nodes, using the Cloudflare speed endpoints
-     automatically when `-url` points at `cloudflare.com`, or explicit
-     `-speed-down-url` / `-speed-up-url` values.
+     `unreachable` (TCP precheck failed).
+
+The health phase never runs a throughput pass. After the results are saved and the paste
+question is resolved, the optional post-run speed test can measure download and upload
+throughput on those saved healthy links (see section 7 above).
 
 A configuration is saved only when it is **healthy**: at least one probe returned HTTP 2xx and
 the success rate is at least `-min-success` (default `0.5`). With the default 3 probes this means
@@ -524,12 +604,12 @@ Refresh subscriptions from their source links? [y/N]:
 | `-timeout` | `duration` | `30s` | Total timeout budget per configuration for all health probes. |
 | `-attempts` | `int` | `3` | HTTP probe attempts per configuration (1–10) used for success rate, percentiles and jitter. |
 | `-min-success` | `float` | `0.5` | Minimum fraction of 2xx probes (0–1) required for a config to count as healthy and be saved. |
-| `-speed` | `bool` | `true` | Measure download/upload throughput for healthy configs; uses Cloudflare speed endpoints automatically when `-url` is a Cloudflare host. |
+| `-speed` | `bool` | `true` | Offer an optional post-run download/upload speed test on the saved healthy links; `false` disables the offer. |
 | `-speed-timeout` | `duration` | `8s` | Timeout for each download/upload speed measurement. |
-| `-speed-down-url` | `string` | *(empty)* | Download speed-test URL override; empty auto-selects for Cloudflare targets and skips for other targets. |
-| `-speed-up-url` | `string` | *(empty)* | Upload speed-test URL override; empty auto-selects for Cloudflare targets and skips for other targets. |
-| `-speed-down-bytes` | `int64` | `1048576` | Maximum bytes to download for the speed test. |
-| `-speed-up-bytes` | `int64` | `262144` | Upload payload size in bytes for the speed test. |
+| `-speed-down-url` | `string` | *(empty)* | Download speed-test URL override; empty auto-selects for Cloudflare targets and shows unavailable for other targets. |
+| `-speed-up-url` | `string` | *(empty)* | Upload speed-test URL override; empty auto-selects for Cloudflare targets and shows unavailable for other targets. |
+| `-speed-down-bytes` | `int64` | `1048576` | Default download payload size in the post-run speed-test prompt (max 64MB). |
+| `-speed-up-bytes` | `int64` | `262144` | Default upload payload size in the post-run speed-test prompt (max 16MB). |
 | `-batch` | `int` | `5000` | Configs parsed/tested per batch (bounds RAM; results are appended incrementally). |
 | `-tui` | `bool` | `true` | Launch interactive terminal UI when stdout is a TTY; use `-tui=false` to force plain CLI mode. |
 | `-default-subs` | `bool` | `true` | Include the subscription URLs listed in the subscription file. |
@@ -568,7 +648,14 @@ UI when stdout is a terminal (`-tui=true`):
   top of the setup screen instead of being printed.
 - Fill in target URL, concurrency (1–200, default 200), timeout, subscriptions, then run. Live
   progress, the summary, the results-file path and the optional paste upload are all shown on the
-  done screen (`y` = upload/retry, any other key = skip/give up).
+  done screen (`y` = upload/retry, any other key = skip/give up). After the paste decision is
+  finished, the done screen asks whether to run an optional download/upload speed test on the
+  saved healthy links; `y` opens a form prefilled with the download and upload size defaults
+  (Tab switches fields, Enter validates and starts, Esc returns), and the speed screen shows live
+  results and lets `q` / Ctrl+C cancel only the speed test while saving partial results. A
+  completed or stopped speed test returns to the done screen with its summary and preserves the
+  original results and paste link; paste of the speed-test results file is offered when paste is
+  enabled and at least one link succeeded.
 - Test-quality settings such as `-attempts`, `-min-success`, `-speed` and the speed overrides are
   supplied as CLI flags and applied to TUI runs; they do not have separate form fields.
 - After Enter, the sources are fetched and a **Type Filter** screen lists every config type
@@ -678,6 +765,26 @@ and followed by a retry question. Uploads fall back automatically from paste.rs 
 paste.c-net.org and then dpaste.org when the primary service fails. On the TUI's done screen
 the same questions are answered with a single key and a successful link appears as a `Paste:`
 line.
+
+### Post-run speed test (optional)
+
+```text
+Run a download/upload speed test on the saved healthy links? [y/N]: y
+Download size [1MB]: 1MB
+Upload size [256KB]: 256KB
+Running speed test (down 1MB, up 256KB) on 42 saved link(s) via https://speed.cloudflare.com/__down?bytes=1048576 and https://speed.cloudflare.com/__up...
+[✓ SPEED] [vless] 203.0.113.10:443 - ↓ 12.40 Mbps (1048576 B), ↑ 8.20 Mbps (262144 B)
+Speed test complete: 37/42 succeeded, 5 failed (down 1MB, up 256KB, 1.2s).
+Speed results: results/results_20261009_183039.md.speed-1m-256k.md
+Speed details: results/results_20261009_183039.md.speed-1m-256k.details.md
+```
+
+Only saved healthy links are tested, with download and upload measurements per link and no health
+probes. A link is written to the speed results file only when both directions succeed.
+`-speed-down-url` / `-speed-up-url` override the destinations; Cloudflare targets otherwise use
+`https://speed.cloudflare.com/__down?bytes=<download bytes>` and
+`https://speed.cloudflare.com/__up`, while other targets require both flags. Answers other than
+`y` / `yes` print `Skipped speed test.` and leave the original files untouched.
 
 ---
 

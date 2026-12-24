@@ -13,6 +13,7 @@ import (
 	"v2pingo/pkg/paste"
 	"v2pingo/pkg/runner"
 	"v2pingo/pkg/subscription"
+	"v2pingo/pkg/tester"
 	"v2pingo/pkg/types"
 )
 
@@ -42,14 +43,15 @@ type Options struct {
 	UpdateChan <-chan string
 
 	// Test-quality settings mirrored from CLI flags. Numeric/duration zero
-	// values fall back to tester defaults when the run starts; SpeedTest is
-	// an explicit switch (the CLI default is true).
+	// values fall back to tester defaults when the run starts. SpeedTest is
+	// the explicit switch for offering the optional post-run speed test, and
+	// the speed fields are its defaults/overrides.
 	Attempts           int
 	MinSuccessRate     float64
 	SpeedTest          bool
 	SpeedTimeout       time.Duration
-	SpeedDownloadURL   string
-	SpeedUploadURL     string
+	SpeedDownURL       string
+	SpeedUpURL         string
 	SpeedDownloadBytes int64
 	SpeedUploadBytes   int64
 }
@@ -71,6 +73,10 @@ var bound *tea.Program
 
 var boundCancel context.CancelFunc
 
+// boundSpeedCancel stops only the in-flight post-run speed test, never the
+// main proxy run. q/Ctrl+C on the speed-running screen invokes it.
+var boundSpeedCancel context.CancelFunc
+
 func bindProgram(p *tea.Program) { bound = p }
 
 // Run starts the interactive TUI with CLI flag values as form defaults.
@@ -82,6 +88,7 @@ func Run(subs []string, target string, workers int, timeout time.Duration, opts 
 	defer func() {
 		bound = nil
 		boundCancel = nil
+		boundSpeedCancel = nil
 	}()
 	_, err := prog.Run()
 	return err
@@ -141,21 +148,18 @@ func startTests(prog *tea.Program, cfg FormConfig, opts Options, rawLinks []stri
 		prog.Send(TotalMsg{Total: len(filtered)})
 		col := &Collector{}
 		runErr := runner.RunBatches(ctx, filtered, runner.BatchConfig{
-			TargetURL:          cfg.TargetURL,
-			Concurrency:        cfg.Workers,
-			Timeout:            cfg.Timeout,
-			Attempts:           opts.Attempts,
-			MinSuccessRate:     opts.MinSuccessRate,
-			SpeedTest:          opts.SpeedTest,
-			SpeedTimeout:       opts.SpeedTimeout,
-			SpeedDownloadURL:   opts.SpeedDownloadURL,
-			SpeedUploadURL:     opts.SpeedUploadURL,
-			SpeedDownloadBytes: opts.SpeedDownloadBytes,
-			SpeedUploadBytes:   opts.SpeedUploadBytes,
-			BatchSize:          runner.DefaultBatchSize,
-			ResultsFile:        resultsFile,
-			DetailsFile:        detailsFile,
-			CheckpointFile:     checkpointFile,
+			TargetURL:      cfg.TargetURL,
+			Concurrency:    cfg.Workers,
+			Timeout:        cfg.Timeout,
+			Attempts:       opts.Attempts,
+			MinSuccessRate: opts.MinSuccessRate,
+			BatchSize:      runner.DefaultBatchSize,
+			ResultsFile:    resultsFile,
+			DetailsFile:    detailsFile,
+			CheckpointFile: checkpointFile,
+			OnProbe: func(ev tester.ProbeEvent) {
+				prog.Send(ProbeMsg{Event: ev})
+			},
 		}, func(res types.TestResult) {
 			col.OnResult(res)
 			prog.Send(ResultMsg{Res: res})
@@ -178,4 +182,53 @@ func uploadResults(path, endpoint string) tea.Cmd {
 		link, err := paste.NewClient(endpoint).UploadFile(ctx, path)
 		return PasteDoneMsg{Link: link, Err: err}
 	}
+}
+
+// startSpeedTests runs the post-run download/upload test on the already saved
+// healthy links in a background goroutine, streamed into the UI as
+// SpeedResultMsg and finished by one SpeedDoneMsg. The speed context is
+// independent of the main run so cancelling the speed test leaves the original
+// results and paste state untouched.
+func startSpeedTests(prog *tea.Program, rawLinks []string, savedFile string, start StartSpeedMsg, workers int) {
+	ctx, cancel := context.WithCancel(context.Background())
+	boundSpeedCancel = cancel
+	go func() {
+		defer cancel()
+		configs := parser.DeduplicateConfigs(rawLinks)
+		prog.Send(SpeedTotalMsg{Total: len(configs)})
+		resultsFile := runner.SpeedResultsFile(savedFile, start.DownloadBytes, start.UploadBytes)
+		detailsFile := runner.SpeedDetailsFile(savedFile, start.DownloadBytes, start.UploadBytes)
+		summary, err := runner.RunSpeedConfigs(ctx, configs, runner.SpeedConfig{
+			DownloadURL:   start.DownloadURL,
+			UploadURL:     start.UploadURL,
+			DownloadBytes: start.DownloadBytes,
+			UploadBytes:   start.UploadBytes,
+			Timeout:       start.Timeout,
+			Concurrency:   workers,
+			ResultsFile:   resultsFile,
+			DetailsFile:   detailsFile,
+		}, func(res types.SpeedResult) {
+			prog.Send(SpeedResultMsg{Res: res})
+		})
+		notice := ""
+		canceled := false
+		switch {
+		case errors.Is(err, context.Canceled):
+			canceled = true
+		case err != nil:
+			notice = "speed test error: " + err.Error()
+		}
+		prog.Send(SpeedDoneMsg{
+			Tested:        summary.Tested,
+			Success:       summary.Succeeded,
+			Failed:        summary.Failed,
+			DownloadBytes: summary.DownloadBytes,
+			UploadBytes:   summary.UploadBytes,
+			ResultsFile:   summary.ResultsFile,
+			DetailsFile:   summary.DetailsFile,
+			Elapsed:       summary.Elapsed,
+			Notice:        notice,
+			Canceled:      canceled,
+		})
+	}()
 }

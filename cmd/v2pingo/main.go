@@ -44,12 +44,12 @@ func main() {
 	timeoutFlag := flag.Duration("timeout", tester.DefaultTimeout, "Total timeout budget per config for all health probes")
 	attemptsFlag := flag.Int("attempts", tester.DefaultAttempts, "HTTP probe attempts per config (for success rate and latency percentiles)")
 	minSuccessRateFlag := flag.Float64("min-success", tester.DefaultMinSuccessRate, "Minimum fraction of 2xx probes (0-1) required to count a config as healthy")
-	speedFlag := flag.Bool("speed", true, "Measure download/upload throughput for healthy configs (auto Cloudflare endpoints when -url is Cloudflare)")
+	speedFlag := flag.Bool("speed", true, "Offer an optional post-run download/upload speed test on saved healthy links")
 	speedTimeoutFlag := flag.Duration("speed-timeout", tester.DefaultSpeedTimeout, "Timeout for each download/upload speed measurement")
-	speedDownURLFlag := flag.String("speed-down-url", "", "Override download speed-test URL (empty: auto for Cloudflare targets, otherwise skipped)")
-	speedUpURLFlag := flag.String("speed-up-url", "", "Override upload speed-test URL (empty: auto for Cloudflare targets, otherwise skipped)")
-	speedDownBytesFlag := flag.Int64("speed-down-bytes", tester.DefaultSpeedDownloadBytes, "Maximum bytes to download for the speed test")
-	speedUpBytesFlag := flag.Int64("speed-up-bytes", tester.DefaultSpeedUploadBytes, "Upload payload size in bytes for the speed test")
+	speedDownURLFlag := flag.String("speed-down-url", "", "Override download speed-test URL (empty: auto for Cloudflare targets, otherwise unavailable)")
+	speedUpURLFlag := flag.String("speed-up-url", "", "Override upload speed-test URL (empty: auto for Cloudflare targets, otherwise unavailable)")
+	speedDownBytesFlag := flag.Int64("speed-down-bytes", tester.DefaultSpeedDownloadBytes, "Default download size in bytes for the post-run speed test")
+	speedUpBytesFlag := flag.Int64("speed-up-bytes", tester.DefaultSpeedUploadBytes, "Default upload size in bytes for the post-run speed test")
 	batchFlag := flag.Int("batch", runner.DefaultBatchSize, "Configs parsed/tested per batch (bounds RAM)")
 	defaultSubsFlag := flag.Bool("default-subs", true, "Include the subscription URLs listed in the sub-input file")
 	subFileFlag := flag.String("sub-file", subscription.DefaultSubscriptionFile, "Path to the subscription list file (one URL per line)")
@@ -108,8 +108,8 @@ func main() {
 			MinSuccessRate:     *minSuccessRateFlag,
 			SpeedTest:          *speedFlag,
 			SpeedTimeout:       *speedTimeoutFlag,
-			SpeedDownloadURL:   *speedDownURLFlag,
-			SpeedUploadURL:     *speedUpURLFlag,
+			SpeedDownURL:       *speedDownURLFlag,
+			SpeedUpURL:         *speedUpURLFlag,
 			SpeedDownloadBytes: *speedDownBytesFlag,
 			SpeedUploadBytes:   *speedUpBytesFlag,
 		}); err != nil {
@@ -186,21 +186,15 @@ func main() {
 	startTime := time.Now()
 	detailsFile := resultsFile + ".details.md"
 	err = runner.RunBatches(rootCtx, rawLinks, runner.BatchConfig{
-		TargetURL:          *targetURLFlag,
-		Concurrency:        *concurrencyFlag,
-		Timeout:            *timeoutFlag,
-		Attempts:           *attemptsFlag,
-		MinSuccessRate:     *minSuccessRateFlag,
-		SpeedTest:          *speedFlag,
-		SpeedTimeout:       *speedTimeoutFlag,
-		SpeedDownloadURL:   *speedDownURLFlag,
-		SpeedUploadURL:     *speedUpURLFlag,
-		SpeedDownloadBytes: *speedDownBytesFlag,
-		SpeedUploadBytes:   *speedUpBytesFlag,
-		BatchSize:          *batchFlag,
-		ResultsFile:        resultsFile,
-		DetailsFile:        detailsFile,
-		CheckpointFile:     checkpointFile,
+		TargetURL:      *targetURLFlag,
+		Concurrency:    *concurrencyFlag,
+		Timeout:        *timeoutFlag,
+		Attempts:       *attemptsFlag,
+		MinSuccessRate: *minSuccessRateFlag,
+		BatchSize:      *batchFlag,
+		ResultsFile:    resultsFile,
+		DetailsFile:    detailsFile,
+		CheckpointFile: checkpointFile,
 	}, rep.Record)
 	duration := time.Since(startTime)
 	if err != nil {
@@ -213,6 +207,12 @@ func main() {
 
 	if *pasteFlag {
 		promptPasteUpload(reader, resultsFile, *pasteURLFlag)
+	}
+	// Offered only after the paste decision is complete, only when enabled,
+	// and only when the results file actually holds saved healthy links.
+	if *speedFlag {
+		promptSpeedTest(rootCtx, reader, resultsFile, *targetURLFlag, *speedDownURLFlag, *speedUpURLFlag,
+			*speedDownBytesFlag, *speedUpBytesFlag, *speedTimeoutFlag, *concurrencyFlag, *pasteFlag, *pasteURLFlag)
 	}
 }
 
@@ -228,8 +228,11 @@ func validateTestFlags(attempts int, minSuccessRate float64, speedTimeout time.D
 	if speedTimeout <= 0 {
 		return fmt.Errorf("speed-timeout must be a positive duration")
 	}
-	if downBytes <= 0 || upBytes <= 0 {
-		return fmt.Errorf("speed download/upload sizes must be positive")
+	if err := tester.ValidateDownloadBytes(downBytes); err != nil {
+		return fmt.Errorf("speed-down-bytes: %w", err)
+	}
+	if err := tester.ValidateUploadBytes(upBytes); err != nil {
+		return fmt.Errorf("speed-up-bytes: %w", err)
 	}
 	return nil
 }
@@ -301,7 +304,14 @@ func promptPasteUpload(reader *bufio.Reader, path, endpoint string) {
 	if _, err := os.Stat(path); err != nil {
 		return // no results file was saved, nothing to publish
 	}
+	promptPasteFile(reader, path, endpoint)
+}
 
+// promptPasteFile asks whether to publish path to a paste service and uploads
+// it only on an affirmative answer. It is shared by the main results file and
+// the post-run upload-test results file, so both follow the same prompt, retry
+// and skip behavior.
+func promptPasteFile(reader *bufio.Reader, path, endpoint string) {
 	// The reader is shared with every other question so no buffered line is lost
 	// between the initial prompt and a retry prompt.
 	if !askYesNo(reader, paste.Prompt) {

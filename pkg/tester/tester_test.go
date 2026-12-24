@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -166,49 +165,6 @@ func TestTestProxyDefaultAcceptsMajoritySuccess(t *testing.T) {
 	}
 }
 
-func TestTestProxySpeedMeasurement(t *testing.T) {
-	const downBytes = 32 * 1024
-	const upBytes = 16 * 1024
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
-	})
-	mux.HandleFunc("/down", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(make([]byte, downBytes))
-	})
-	mux.HandleFunc("/up", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		w.WriteHeader(http.StatusOK)
-	})
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-
-	opts := DefaultTestOptions(srv.URL, 5*time.Second)
-	opts.Attempts = 1
-	opts.SpeedTest = true
-	opts.SpeedTimeout = 2 * time.Second
-	opts.SpeedDownloadURL = srv.URL + "/down"
-	opts.SpeedUploadURL = srv.URL + "/up"
-	opts.SpeedDownloadBytes = downBytes
-	opts.SpeedUploadBytes = upBytes
-
-	res := TestProxyWithOptions(context.Background(), directTestConfig(), opts)
-	if !res.Success {
-		t.Fatalf("expected success, got: %v", res.Error)
-	}
-	if !res.SpeedTested {
-		t.Fatal("expected speed test to run")
-	}
-	if res.DownloadBytes != downBytes || res.DownloadSpeedBps <= 0 || res.DownloadError != "" {
-		t.Fatalf("unexpected download metrics: bytes=%d bps=%v err=%q", res.DownloadBytes, res.DownloadSpeedBps, res.DownloadError)
-	}
-	if res.UploadBytes != upBytes || res.UploadSpeedBps <= 0 || res.UploadError != "" {
-		t.Fatalf("unexpected upload metrics: bytes=%d bps=%v err=%q", res.UploadBytes, res.UploadSpeedBps, res.UploadError)
-	}
-}
-
 func TestAutoSpeedURLsOnlyForCloudflareTargets(t *testing.T) {
 	down, up := autoSpeedURLs("https://cloudflare.com", DefaultSpeedDownloadBytes)
 	if !strings.Contains(down, "speed.cloudflare.com/__down?bytes=") || !strings.Contains(up, "speed.cloudflare.com/__up") {
@@ -358,5 +314,107 @@ func TestResolveDialerUnknownTag(t *testing.T) {
 	}
 	if dialer == nil {
 		t.Error("expected a non-nil dialer")
+	}
+}
+
+// Early exit: with 3 attempts and the default 0.5 threshold, two failed probes
+// decide the node cannot be healthy, so the third probe must not run.
+func TestTestProxyStopsAfterDeterminedFailure(t *testing.T) {
+	var requests int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&requests, 1)
+		http.Error(w, "down", http.StatusBadGateway)
+	}))
+	defer srv.Close()
+
+	var events []ProbeEvent
+	opts := DefaultTestOptions(srv.URL, 5*time.Second)
+	opts.Attempts = 3
+	opts.MinSuccessRate = 0.5
+	opts.OnProbe = func(ev ProbeEvent) { events = append(events, ev) }
+
+	res := TestProxyWithOptions(context.Background(), directTestConfig(), opts)
+	if res.Success {
+		t.Fatal("an always-failing node must not succeed")
+	}
+	if res.Attempts != 3 || res.Successes != 0 {
+		t.Fatalf("expected 0/3 with configured attempts kept, got %d/%d", res.Successes, res.Attempts)
+	}
+	if res.Quality != types.QualityDead {
+		t.Fatalf("expected dead quality, got %q", res.Quality)
+	}
+	if got := atomic.LoadInt32(&requests); got != 2 {
+		t.Fatalf("expected 2 probes before early exit, got %d", got)
+	}
+	if len(events) != 2 {
+		t.Fatalf("expected 2 probe events, got %d", len(events))
+	}
+}
+
+// After the first probe succeeds, the remaining probes must run concurrently
+// instead of one after another.
+func TestTestProxyRunsRemainingProbesInParallel(t *testing.T) {
+	var requests, inFlight, maxInFlight int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if atomic.AddInt32(&requests, 1) == 1 {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		cur := atomic.AddInt32(&inFlight, 1)
+		for {
+			prev := atomic.LoadInt32(&maxInFlight)
+			if cur <= prev || atomic.CompareAndSwapInt32(&maxInFlight, prev, cur) {
+				break
+			}
+		}
+		time.Sleep(150 * time.Millisecond)
+		atomic.AddInt32(&inFlight, -1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	var events []ProbeEvent
+	opts := DefaultTestOptions(srv.URL, 5*time.Second)
+	opts.Attempts = 3
+	opts.OnProbe = func(ev ProbeEvent) { events = append(events, ev) }
+
+	res := TestProxyWithOptions(context.Background(), directTestConfig(), opts)
+	if !res.Success || res.Successes != 3 {
+		t.Fatalf("expected 3/3 successful probes, got %d/%d (%v)", res.Successes, res.Attempts, res.Error)
+	}
+	if got := atomic.LoadInt32(&maxInFlight); got != 2 {
+		t.Fatalf("expected the two remaining probes to run in parallel, max in flight = %d", got)
+	}
+	if len(events) != 3 {
+		t.Fatalf("expected 3 probe events, got %d", len(events))
+	}
+}
+
+// A failed first probe is retried with the short retry cap instead of another
+// full first-probe slot, and two failures end the test early.
+func TestTestProxyCapsRetryProbeTimeout(t *testing.T) {
+	if testing.Short() {
+		t.Skip("timing test")
+	}
+	var requests int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if atomic.AddInt32(&requests, 1) == 1 {
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	opts := DefaultTestOptions(srv.URL, 12*time.Second)
+	opts.Attempts = 3
+	start := time.Now()
+	res := TestProxyWithOptions(context.Background(), directTestConfig(), opts)
+	elapsed := time.Since(start)
+	if res.Success {
+		t.Fatal("a hanging node must not succeed")
+	}
+	if elapsed > 7*time.Second {
+		t.Fatalf("one fast failure plus one short retry must finish well below the 12s budget, took %v", elapsed)
 	}
 }

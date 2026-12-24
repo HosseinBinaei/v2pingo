@@ -1,7 +1,6 @@
 package tester
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -10,7 +9,6 @@ import (
 	"math"
 	"net"
 	"net/http"
-	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -47,21 +45,32 @@ const (
 	// for high-loss paths where a successful TLS/HTTP round trip takes several
 	// seconds.
 	DefaultTimeout = 30 * time.Second
-	// DefaultSpeedTimeout is the timeout for each speed measurement.
-	DefaultSpeedTimeout = 8 * time.Second
-	// DefaultSpeedDownloadBytes is the maximum download size measured per node.
-	DefaultSpeedDownloadBytes int64 = 1 << 20
-	// DefaultSpeedUploadBytes is the upload payload size per node.
-	DefaultSpeedUploadBytes int64 = 256 << 10
-	// maxSpeedBytes guards against accidentally allocating/counting huge payloads.
-	maxSpeedDownloadBytes int64 = 64 << 20
-	maxSpeedUploadBytes   int64 = 16 << 20
+	// retryProbeTimeout caps every probe after the first one. A node whose
+	// first probe already failed rarely needs another full first-probe slot,
+	// so retries are kept short and the worst case stays well below the
+	// per-config budget instead of spending it on every probe.
+	retryProbeTimeout = 4 * time.Second
 )
+
+// ProbeEvent reports one finished HTTP probe so callers can show live
+// progress while a configuration is still being tested.
+type ProbeEvent struct {
+	Config     types.ProxyConfig
+	Attempt    int // 1-based probe number
+	Attempts   int // configured probe count
+	Success    bool
+	Latency    time.Duration
+	StatusCode int
+	Error      error
+}
 
 // TestOptions controls a proxy health/speed test. Zero values are normalized
 // to the package defaults.
 type TestOptions struct {
 	TargetURL string
+	// OnProbe, when set, is called for every finished health probe. It is
+	// called sequentially from the goroutine running the test.
+	OnProbe func(ProbeEvent)
 	// Timeout is the total budget for the health probes of one configuration.
 	Timeout time.Duration
 	// Attempts is the number of HTTP probes (1..MaxAttempts).
@@ -69,28 +78,15 @@ type TestOptions struct {
 	// MinSuccessRate is the minimum fraction of 2xx probes (0..1) required for
 	// Success=true and for saving the link.
 	MinSuccessRate float64
-
-	// SpeedTest enables optional download/upload throughput measurements for
-	// healthy nodes. When SpeedDownloadURL/SpeedUploadURL are empty and
-	// TargetURL is a Cloudflare host, the Cloudflare speed endpoints are used.
-	SpeedTest          bool
-	SpeedTimeout       time.Duration
-	SpeedDownloadURL   string
-	SpeedUploadURL     string
-	SpeedDownloadBytes int64
-	SpeedUploadBytes   int64
 }
 
 // DefaultTestOptions returns options with the standard multi-probe defaults.
 func DefaultTestOptions(targetURL string, timeout time.Duration) TestOptions {
 	return TestOptions{
-		TargetURL:          targetURL,
-		Timeout:            timeout,
-		Attempts:           DefaultAttempts,
-		MinSuccessRate:     DefaultMinSuccessRate,
-		SpeedTimeout:       DefaultSpeedTimeout,
-		SpeedDownloadBytes: DefaultSpeedDownloadBytes,
-		SpeedUploadBytes:   DefaultSpeedUploadBytes,
+		TargetURL:      targetURL,
+		Timeout:        timeout,
+		Attempts:       DefaultAttempts,
+		MinSuccessRate: DefaultMinSuccessRate,
 	}
 }
 
@@ -113,44 +109,7 @@ func (o TestOptions) normalized() TestOptions {
 	if o.MinSuccessRate > 1 {
 		o.MinSuccessRate = 1
 	}
-	if o.SpeedTimeout <= 0 {
-		o.SpeedTimeout = DefaultSpeedTimeout
-	}
-	if o.SpeedDownloadBytes <= 0 {
-		o.SpeedDownloadBytes = DefaultSpeedDownloadBytes
-	}
-	if o.SpeedDownloadBytes > maxSpeedDownloadBytes {
-		o.SpeedDownloadBytes = maxSpeedDownloadBytes
-	}
-	if o.SpeedUploadBytes <= 0 {
-		o.SpeedUploadBytes = DefaultSpeedUploadBytes
-	}
-	if o.SpeedUploadBytes > maxSpeedUploadBytes {
-		o.SpeedUploadBytes = maxSpeedUploadBytes
-	}
-	if o.SpeedDownloadURL == "" || o.SpeedUploadURL == "" {
-		autoDown, autoUp := autoSpeedURLs(o.TargetURL, o.SpeedDownloadBytes)
-		if o.SpeedDownloadURL == "" {
-			o.SpeedDownloadURL = autoDown
-		}
-		if o.SpeedUploadURL == "" {
-			o.SpeedUploadURL = autoUp
-		}
-	}
 	return o
-}
-
-func autoSpeedURLs(targetURL string, downloadBytes int64) (down, up string) {
-	u, err := url.Parse(targetURL)
-	if err != nil {
-		return "", ""
-	}
-	host := strings.ToLower(u.Hostname())
-	if host == "cloudflare.com" || strings.HasSuffix(host, ".cloudflare.com") {
-		return fmt.Sprintf("https://speed.cloudflare.com/__down?bytes=%d", downloadBytes),
-			"https://speed.cloudflare.com/__up"
-	}
-	return "", ""
 }
 
 func CreateBoxContext(ctx context.Context) context.Context {
@@ -180,64 +139,23 @@ func (e *HTTPStatusError) Error() string {
 }
 
 // TestProxy keeps the original single-config entry point. It runs the default
-// multi-probe health check but leaves throughput measurement to callers that
-// explicitly enable it through TestProxyWithOptions/RunPoolWithOptions.
+// multi-probe health check; throughput is measured separately on saved links.
 func TestProxy(ctx context.Context, cfg types.ProxyConfig, targetURL string, timeout time.Duration) types.TestResult {
 	opts := DefaultTestOptions(targetURL, timeout)
-	opts.SpeedTest = false
 	return TestProxyWithOptions(ctx, cfg, opts)
 }
 
 // TestProxyWithOptions builds an in-process sing-box instance for cfg, runs
-// the configured HTTP probes (strictly requiring 2xx), computes latency
-// percentiles/jitter, and optionally measures download/upload throughput.
+// the configured HTTP probes (strictly requiring 2xx), and computes latency
+// percentiles/jitter.
 func TestProxyWithOptions(parent context.Context, cfg types.ProxyConfig, rawOpts TestOptions) types.TestResult {
 	opts := rawOpts.normalized()
 
-	boxCtx := CreateBoxContext(parent)
-	boxOptions := option.Options{
-		Log: &option.LogOptions{
-			Disabled: true,
-			Level:    "panic",
-		},
-	}
-	// WireGuard is exposed by sing-box as an endpoint, every other supported
-	// protocol is a regular outbound.
-	if cfg.Endpoint != nil {
-		boxOptions.Endpoints = []option.Endpoint{*cfg.Endpoint}
-	} else {
-		boxOptions.Outbounds = []option.Outbound{cfg.Options}
-	}
-
-	b, err := box.New(box.Options{
-		Context: boxCtx,
-		Options: boxOptions,
-	})
+	client, cleanup, err := newProxyHTTPClient(parent, cfg, opts.Timeout)
 	if err != nil {
 		return coreFailure(cfg, err)
 	}
-	defer b.Close()
-
-	if err := b.Start(); err != nil {
-		return coreFailure(cfg, err)
-	}
-
-	dialer, err := resolveDialer(b, cfg)
-	if err != nil {
-		return coreFailure(cfg, err)
-	}
-
-	transport := &http.Transport{
-		DialContext: func(dc context.Context, network, addr string) (net.Conn, error) {
-			destination := M.ParseSocksaddr(addr)
-			return dialer.DialContext(dc, network, destination)
-		},
-		DisableKeepAlives:   true,
-		TLSHandshakeTimeout: opts.Timeout,
-	}
-	defer transport.CloseIdleConnections()
-
-	client := &http.Client{Transport: transport}
+	defer cleanup()
 
 	probeCtx, cancelProbes := context.WithTimeout(parent, opts.Timeout)
 	defer cancelProbes()
@@ -255,70 +173,125 @@ func TestProxyWithOptions(parent context.Context, cfg types.ProxyConfig, rawOpts
 	last2xxStatus := 0
 	var lastErr error
 
-	for i := 0; i < opts.Attempts; i++ {
-		remainingAttempts := opts.Attempts - i
-		if probeCtx.Err() != nil {
-			// Any probes that could not be started because the per-config
-			// budget ran out count as failures in the success rate.
-			if lastErr == nil {
-				lastErr = probeCtx.Err()
-			}
-			break
-		}
-		attemptTimeout := remainingBudget(probeCtx, remainingAttempts)
-		if attemptTimeout <= 0 {
-			if lastErr == nil {
-				lastErr = context.DeadlineExceeded
-			}
-			break
-		}
-		attemptCtx, cancelAttempt := context.WithTimeout(probeCtx, attemptTimeout)
-		req, reqErr := http.NewRequestWithContext(attemptCtx, http.MethodGet, opts.TargetURL, nil)
-		if reqErr != nil {
-			cancelAttempt()
-			return types.TestResult{
-				Config:      cfg,
-				Success:     false,
-				Error:       reqErr,
-				Attempts:    opts.Attempts,
-				Quality:     types.QualityCoreError,
-				FailureKind: "config",
-				CoreError:   true,
-				LastError:   reqErr.Error(),
-			}
-		}
-
-		start := time.Now()
-		resp, doErr := client.Do(req)
-		if doErr != nil {
-			cancelAttempt()
-			lastErr = doErr
-			lastStatus = 0
-			continue
-		}
-		ttfb := time.Since(start)
-		status := resp.StatusCode
-		var bodyErr error
-		if status >= 200 && status < 300 {
-			_, bodyErr = io.CopyN(io.Discard, resp.Body, 4096)
-			if errors.Is(bodyErr, io.EOF) {
-				bodyErr = nil
-			}
-		}
-		_ = resp.Body.Close()
-		latency := time.Since(start)
-		cancelAttempt()
-
-		lastStatus = status
-		if status >= 200 && status < 300 && bodyErr == nil {
-			successes++
-			last2xxStatus = status
-			latencies = append(latencies, latency)
-			ttfbs = append(ttfbs, ttfb)
-		} else if bodyErr != nil {
-			lastErr = bodyErr
+	record := func(attempt int, out probeOutcome) {
+		if out.err != nil {
+			lastErr = out.err
+			lastStatus = out.status
 		} else {
-			lastErr = &HTTPStatusError{StatusCode: status}
+			successes++
+			lastStatus = out.status
+			last2xxStatus = out.status
+			latencies = append(latencies, out.latency)
+			ttfbs = append(ttfbs, out.ttfb)
+		}
+		if opts.OnProbe != nil {
+			opts.OnProbe(ProbeEvent{
+				Config:     cfg,
+				Attempt:    attempt,
+				Attempts:   opts.Attempts,
+				Success:    out.err == nil && out.success,
+				Latency:    out.latency,
+				StatusCode: out.status,
+				Error:      out.err,
+			})
+		}
+	}
+
+	needed := requiredSuccesses(opts.Attempts, opts.MinSuccessRate)
+
+	// Probe 1 gets the full first-probe share of the budget: it carries the
+	// handshake cost on high-loss paths.
+	if probeCtx.Err() != nil {
+		lastErr = probeCtx.Err()
+	} else if attemptTimeout := remainingBudget(probeCtx, opts.Attempts); attemptTimeout > 0 {
+		attemptCtx, cancelAttempt := context.WithTimeout(probeCtx, attemptTimeout)
+		out := executeProbe(attemptCtx, client, opts.TargetURL)
+		cancelAttempt()
+		if out.reqErr != nil {
+			return configFailure(cfg, opts.Attempts, out.reqErr)
+		}
+		record(1, out)
+	} else {
+		lastErr = context.DeadlineExceeded
+	}
+
+	if opts.Attempts > 1 && probeCtx.Err() == nil {
+		if successes > 0 {
+			// The node is alive: send the remaining probes in parallel so the
+			// latency percentiles and jitter are collected without waiting for
+			// three back-to-back round trips.
+			type outcomeAt struct {
+				attempt int
+				out     probeOutcome
+			}
+			ch := make(chan outcomeAt, opts.Attempts-1)
+			var wg sync.WaitGroup
+			for attempt := 2; attempt <= opts.Attempts; attempt++ {
+				timeout := retryProbeTimeout
+				if deadline, ok := probeCtx.Deadline(); ok {
+					if remaining := time.Until(deadline); remaining < timeout {
+						timeout = remaining
+					}
+				}
+				if timeout <= 0 {
+					continue
+				}
+				wg.Add(1)
+				go func(attempt int, timeout time.Duration) {
+					defer wg.Done()
+					attemptCtx, cancelAttempt := context.WithTimeout(probeCtx, timeout)
+					defer cancelAttempt()
+					ch <- outcomeAt{attempt: attempt, out: executeProbe(attemptCtx, client, opts.TargetURL)}
+				}(attempt, timeout)
+			}
+			wg.Wait()
+			close(ch)
+			for o := range ch {
+				if o.out.reqErr != nil {
+					return configFailure(cfg, opts.Attempts, o.out.reqErr)
+				}
+				record(o.attempt, o.out)
+			}
+		} else {
+			// The first probe failed: retry one by one with the shorter cap and
+			// stop as soon as the outcome cannot change any more (enough
+			// successes reached, or at least two failures with too few probes
+			// left to reach the required success count). A single failure is
+			// kept on the wire so a node that still answers intermittently can
+			// be reported as flaky instead of dead.
+			for attempt := 2; attempt <= opts.Attempts; attempt++ {
+				remainingIncluding := opts.Attempts - attempt + 1
+				failures := attempt - 1 - successes
+				if successes >= needed {
+					break
+				}
+				if failures >= 2 && successes+remainingIncluding < needed {
+					break
+				}
+				if probeCtx.Err() != nil {
+					if lastErr == nil {
+						lastErr = probeCtx.Err()
+					}
+					break
+				}
+				attemptTimeout := remainingBudget(probeCtx, remainingIncluding)
+				if attemptTimeout > retryProbeTimeout {
+					attemptTimeout = retryProbeTimeout
+				}
+				if attemptTimeout <= 0 {
+					if lastErr == nil {
+						lastErr = context.DeadlineExceeded
+					}
+					break
+				}
+				attemptCtx, cancelAttempt := context.WithTimeout(probeCtx, attemptTimeout)
+				out := executeProbe(attemptCtx, client, opts.TargetURL)
+				cancelAttempt()
+				if out.reqErr != nil {
+					return configFailure(cfg, opts.Attempts, out.reqErr)
+				}
+				record(attempt, out)
+			}
 		}
 	}
 
@@ -375,9 +348,6 @@ func TestProxyWithOptions(parent context.Context, cfg types.ProxyConfig, rawOpts
 		}
 	}
 
-	if res.Success && opts.SpeedTest && parent.Err() == nil {
-		runSpeedTest(parent, client, opts, &res)
-	}
 	return res
 }
 
@@ -391,6 +361,129 @@ func coreFailure(cfg types.ProxyConfig, err error) types.TestResult {
 		CoreError:   true,
 		LastError:   err.Error(),
 	}
+}
+
+// configFailure reports a request-construction error the same way the probe
+// loop always did: the config was rejected before any network probe ran.
+func configFailure(cfg types.ProxyConfig, attempts int, err error) types.TestResult {
+	return types.TestResult{
+		Config:      cfg,
+		Success:     false,
+		Error:       err,
+		Attempts:    attempts,
+		Quality:     types.QualityCoreError,
+		FailureKind: "config",
+		CoreError:   true,
+		LastError:   err.Error(),
+	}
+}
+
+// requiredSuccesses is the smallest number of successful probes that reaches
+// the configured success-rate threshold for the configured attempt count.
+func requiredSuccesses(attempts int, minRate float64) int {
+	n := int(math.Ceil(minRate*float64(attempts) - 1e-9))
+	if n < 1 {
+		n = 1
+	}
+	if n > attempts {
+		n = attempts
+	}
+	return n
+}
+
+// probeOutcome is the result of one HTTP health probe.
+type probeOutcome struct {
+	success bool
+	status  int
+	latency time.Duration
+	ttfb    time.Duration
+	err     error
+	reqErr  error
+}
+
+// executeProbe performs one GET against targetURL through client and reads
+// only the first 4 KiB of a 2xx body, like the original single-probe path.
+func executeProbe(ctx context.Context, client *http.Client, targetURL string) probeOutcome {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return probeOutcome{reqErr: err}
+	}
+	start := time.Now()
+	resp, doErr := client.Do(req)
+	if doErr != nil {
+		return probeOutcome{err: doErr}
+	}
+	ttfb := time.Since(start)
+	status := resp.StatusCode
+	var bodyErr error
+	if status >= 200 && status < 300 {
+		_, bodyErr = io.CopyN(io.Discard, resp.Body, 4096)
+		if errors.Is(bodyErr, io.EOF) {
+			bodyErr = nil
+		}
+	}
+	_ = resp.Body.Close()
+	latency := time.Since(start)
+	if status >= 200 && status < 300 && bodyErr == nil {
+		return probeOutcome{success: true, status: status, latency: latency, ttfb: ttfb}
+	}
+	if bodyErr != nil {
+		return probeOutcome{status: status, err: bodyErr}
+	}
+	return probeOutcome{status: status, err: &HTTPStatusError{StatusCode: status}}
+}
+
+// newProxyHTTPClient starts an in-process sing-box instance for cfg and
+// returns an HTTP client whose transport dials through the configuration's
+// outbound/endpoint. The cleanup function closes idle connections and the box
+// and must always be called by the caller.
+func newProxyHTTPClient(parent context.Context, cfg types.ProxyConfig, handshakeTimeout time.Duration) (*http.Client, func(), error) {
+	boxCtx := CreateBoxContext(parent)
+	boxOptions := option.Options{
+		Log: &option.LogOptions{
+			Disabled: true,
+			Level:    "panic",
+		},
+	}
+	// WireGuard is exposed by sing-box as an endpoint, every other supported
+	// protocol is a regular outbound.
+	if cfg.Endpoint != nil {
+		boxOptions.Endpoints = []option.Endpoint{*cfg.Endpoint}
+	} else {
+		boxOptions.Outbounds = []option.Outbound{cfg.Options}
+	}
+
+	b, err := box.New(box.Options{
+		Context: boxCtx,
+		Options: boxOptions,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := b.Start(); err != nil {
+		_ = b.Close()
+		return nil, nil, err
+	}
+
+	dialer, err := resolveDialer(b, cfg)
+	if err != nil {
+		_ = b.Close()
+		return nil, nil, err
+	}
+
+	transport := &http.Transport{
+		DialContext: func(dc context.Context, network, addr string) (net.Conn, error) {
+			destination := M.ParseSocksaddr(addr)
+			return dialer.DialContext(dc, network, destination)
+		},
+		DisableKeepAlives:   true,
+		TLSHandshakeTimeout: handshakeTimeout,
+	}
+	cleanup := func() {
+		transport.CloseIdleConnections()
+		_ = b.Close()
+	}
+	return &http.Client{Transport: transport}, cleanup, nil
 }
 
 // remainingBudget splits the remaining probe time fairly across the probes
@@ -488,102 +581,6 @@ func classifyError(err error) string {
 	}
 }
 
-func runSpeedTest(ctx context.Context, client *http.Client, opts TestOptions, res *types.TestResult) {
-	if opts.SpeedDownloadURL == "" && opts.SpeedUploadURL == "" {
-		return
-	}
-	res.SpeedTested = true
-	if opts.SpeedDownloadURL != "" {
-		bps, n, err := measureDownload(ctx, client, opts.SpeedDownloadURL, opts.SpeedDownloadBytes, opts.SpeedTimeout)
-		res.DownloadSpeedBps = bps
-		res.DownloadBytes = n
-		if err != nil {
-			res.DownloadError = err.Error()
-		}
-	}
-	if opts.SpeedUploadURL != "" {
-		bps, n, err := measureUpload(ctx, client, opts.SpeedUploadURL, opts.SpeedUploadBytes, opts.SpeedTimeout)
-		res.UploadSpeedBps = bps
-		res.UploadBytes = n
-		if err != nil {
-			res.UploadError = err.Error()
-		}
-	}
-}
-
-func measureDownload(parent context.Context, client *http.Client, rawURL string, maxBytes int64, timeout time.Duration) (float64, int64, error) {
-	ctx, cancel := context.WithTimeout(parent, timeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return 0, 0, err
-	}
-	start := time.Now()
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, 0, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return 0, 0, &HTTPStatusError{StatusCode: resp.StatusCode}
-	}
-	n, readErr := io.Copy(io.Discard, io.LimitReader(resp.Body, maxBytes))
-	elapsed := time.Since(start)
-	var bps float64
-	if n > 0 && elapsed > 0 {
-		bps = float64(n) / elapsed.Seconds()
-	}
-	if readErr != nil {
-		return bps, n, readErr
-	}
-	if n == 0 {
-		return 0, 0, fmt.Errorf("speed download returned no data")
-	}
-	return bps, n, nil
-}
-
-type countingReader struct {
-	r io.Reader
-	n int64
-}
-
-func (c *countingReader) Read(p []byte) (int, error) {
-	n, err := c.r.Read(p)
-	c.n += int64(n)
-	return n, err
-}
-
-func measureUpload(parent context.Context, client *http.Client, rawURL string, uploadBytes int64, timeout time.Duration) (float64, int64, error) {
-	ctx, cancel := context.WithTimeout(parent, timeout)
-	defer cancel()
-	if uploadBytes <= 0 {
-		return 0, 0, fmt.Errorf("speed upload size must be positive")
-	}
-	payload := make([]byte, uploadBytes)
-	cr := &countingReader{r: bytes.NewReader(payload)}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rawURL, cr)
-	if err != nil {
-		return 0, 0, err
-	}
-	req.ContentLength = uploadBytes
-	req.Header.Set("Content-Type", "application/octet-stream")
-	start := time.Now()
-	resp, err := client.Do(req)
-	elapsed := time.Since(start)
-	if err != nil {
-		return 0, cr.n, err
-	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return 0, uploadBytes, &HTTPStatusError{StatusCode: resp.StatusCode}
-	}
-	if elapsed <= 0 {
-		elapsed = time.Nanosecond
-	}
-	return float64(uploadBytes) / elapsed.Seconds(), uploadBytes, nil
-}
-
 // resolveDialer returns the in-process dialer of the tested node. Nodes backed by
 // an endpoint (WireGuard) are resolved through the endpoint manager, every other
 // node through the outbound manager.
@@ -604,16 +601,15 @@ func resolveDialer(b *box.Box, cfg types.ProxyConfig) (N.Dialer, error) {
 }
 
 // RunPool keeps the original pool signature using the default multi-probe
-// options (without throughput tests). New callers should use
-// RunPoolWithOptions.
+// health options.
 func RunPool(ctx context.Context, configs []types.ProxyConfig, targetURL string, concurrency int, timeout time.Duration, onResult func(types.TestResult)) {
 	opts := DefaultTestOptions(targetURL, timeout)
-	opts.SpeedTest = false
 	RunPoolWithOptions(ctx, configs, concurrency, opts, onResult)
 }
 
 // RunPoolWithOptions runs configs through the two-phase worker pool: cheap TCP
-// precheck first, then full multi-probe HTTP tests with optional speed tests.
+// precheck first, then health-only multi-probe HTTP tests. Throughput is
+// measured separately over the saved healthy links.
 func RunPoolWithOptions(ctx context.Context, configs []types.ProxyConfig, concurrency int, opts TestOptions, onResult func(types.TestResult)) {
 	opts = opts.normalized()
 	if concurrency <= 0 {
@@ -681,13 +677,14 @@ func RunPoolWithOptions(ctx context.Context, configs []types.ProxyConfig, concur
 		close(results)
 	}()
 
+drain:
 	for {
 		select {
 		case <-ctx.Done():
-			return
+			break drain
 		case res, ok := <-results:
 			if !ok {
-				return
+				break drain
 			}
 			if onResult != nil {
 				onResult(res)
