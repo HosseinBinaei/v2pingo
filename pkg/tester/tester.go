@@ -169,11 +169,13 @@ func TestProxyWithOptions(parent context.Context, cfg types.ProxyConfig, rawOpts
 	latencies := make([]time.Duration, 0, opts.Attempts)
 	ttfbs := make([]time.Duration, 0, opts.Attempts)
 	successes := 0
+	probesRun := 0
 	lastStatus := 0
 	last2xxStatus := 0
 	var lastErr error
 
 	record := func(attempt int, out probeOutcome) {
+		probesRun++
 		if out.err != nil {
 			lastErr = out.err
 			lastStatus = out.status
@@ -296,6 +298,12 @@ func TestProxyWithOptions(parent context.Context, cfg types.ProxyConfig, rawOpts
 	}
 
 	res.Successes = successes
+	// Report only the probes that actually ran so an early stop does not
+	// show a denominator for probes that never ran. Fall back to the
+	// configured count when no probe could start.
+	if probesRun > 0 {
+		res.Attempts = probesRun
+	}
 	res.SuccessRate = float64(successes) / float64(res.Attempts)
 	if lastStatus != 0 {
 		res.StatusCode = lastStatus

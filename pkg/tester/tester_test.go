@@ -95,8 +95,8 @@ func TestTestProxyRejectsNon2xxAsFailure(t *testing.T) {
 	if res.StatusCode != http.StatusNotFound {
 		t.Fatalf("expected status 404, got %d", res.StatusCode)
 	}
-	if res.Successes != 0 || res.Attempts != DefaultAttempts {
-		t.Fatalf("expected 0/%d successes, got %d/%d", DefaultAttempts, res.Successes, res.Attempts)
+	if res.Successes != 0 || res.Attempts != 2 {
+		t.Fatalf("expected 0/2 successful probes after early stop, got %d/%d", res.Successes, res.Attempts)
 	}
 	if res.FailureKind != "http-status" {
 		t.Fatalf("expected failure kind http-status, got %q", res.FailureKind)
@@ -337,8 +337,8 @@ func TestTestProxyStopsAfterDeterminedFailure(t *testing.T) {
 	if res.Success {
 		t.Fatal("an always-failing node must not succeed")
 	}
-	if res.Attempts != 3 || res.Successes != 0 {
-		t.Fatalf("expected 0/3 with configured attempts kept, got %d/%d", res.Successes, res.Attempts)
+	if res.Attempts != 2 || res.Successes != 0 {
+		t.Fatalf("expected 0/2 for the two probes that ran, got %d/%d", res.Successes, res.Attempts)
 	}
 	if res.Quality != types.QualityDead {
 		t.Fatalf("expected dead quality, got %q", res.Quality)

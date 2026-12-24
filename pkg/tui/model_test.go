@@ -661,7 +661,7 @@ func TestModel_ProbeMsgShowsLiveProgress(t *testing.T) {
 	}})
 	one := next.(Model)
 	view := one.View()
-	for _, want := range []string{"LIVE PROBES", "probe 1/3", "1.2.3.4:443", "320ms"} {
+	for _, want := range []string{"LIVE PROBES", "probe #1", "1.2.3.4:443", "320ms"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("running view missing %q:\n%s", want, view)
 		}
@@ -676,7 +676,7 @@ func TestModel_ProbeMsgShowsLiveProgress(t *testing.T) {
 	}})
 	two := next.(Model)
 	view = two.View()
-	for _, want := range []string{"probe 2/3", "timeout"} {
+	for _, want := range []string{"probe #2", "timeout"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("running view missing failed probe detail %q:\n%s", want, view)
 		}

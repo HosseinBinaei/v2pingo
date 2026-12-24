@@ -518,7 +518,9 @@ every dead node:
    the target URL (default **3**, `-attempts`). The first probe gets the full first-probe budget
    and carries the handshake cost. When it succeeds, the remaining probes run in parallel; when it
    fails, each retry is capped at `4s` and probing stops once enough probes failed that the node
-   cannot reach `-min-success` (so two failed probes end the default 3-probe test). Every probe
+   cannot reach `-min-success` (so two failed probes end the default 3-probe test). Reports
+   count only the probes that actually ran, so an early stop shows the real denominator (for
+   example `0/2 probes`, not `0/3`). Every probe
    must return an HTTP **2xx** status to count as successful; a non-2xx response, timeout,
    TLS/DNS error or body-read failure is a failed probe. The result records:
    - `attempts`, successful probe count and success rate;

@@ -909,7 +909,7 @@ func (m Model) probeLine(ev tester.ProbeEvent) string {
 	}
 	return mark + valueStyle.Render(fmt.Sprintf("%-10s", ev.Config.Protocol)) +
 		dimStyle.Render(ev.Config.Target()) + "  " +
-		dimStyle.Render(fmt.Sprintf("probe %d/%d", ev.Attempt, ev.Attempts)) + "  " + detail
+		dimStyle.Render(fmt.Sprintf("probe #%d", ev.Attempt)) + "  " + detail
 }
 
 // View renders the active screen.

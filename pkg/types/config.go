@@ -48,8 +48,9 @@ type TestResult struct {
 	Latency time.Duration
 	Error   error
 
-	// Probe statistics. Attempts is the configured number of HTTP probes
-	// (including timed-out or failed probes); Successes counts HTTP 2xx probes.
+	// Probe statistics. Attempts is the number of HTTP probes that actually
+	// ran (it can be smaller than the configured count after an early stop and
+	// includes timed-out or failed probes); Successes counts HTTP 2xx probes.
 	Attempts    int
 	Successes   int
 	SuccessRate float64 // 0..1, Successes / Attempts
