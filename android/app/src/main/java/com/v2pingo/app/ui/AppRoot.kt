@@ -740,6 +740,9 @@ private fun RunningScreen(state: UiState) {
         state.targetUrl.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
     }
     val percent = (fraction * 100f).roundToInt()
+    val trackColor = appColors.track
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val accentColor = appColors.accent
 
     AppScaffold(
         bottomBar = {
@@ -809,7 +812,7 @@ private fun RunningScreen(state: UiState) {
                                 val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
                                 val topLeft = Offset(inset, inset)
                                 drawArc(
-                                    color = appColors.track,
+                                    color = trackColor,
                                     startAngle = -90f,
                                     sweepAngle = 360f,
                                     useCenter = false,
@@ -819,7 +822,7 @@ private fun RunningScreen(state: UiState) {
                                 )
                                 if (fraction > 0.004f) {
                                     drawArc(
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = primaryColor,
                                         startAngle = -90f,
                                         sweepAngle = 360f * fraction,
                                         useCenter = false,
@@ -831,7 +834,7 @@ private fun RunningScreen(state: UiState) {
                                     val radius = arcSize.width / 2f
                                     val headX = size.width / 2f + radius * cos(angle).toFloat()
                                     val headY = size.height / 2f + radius * sin(angle).toFloat()
-                                    drawCircle(color = appColors.accent, radius = strokeWidth * 0.58f, center = Offset(headX, headY))
+                                    drawCircle(color = accentColor, radius = strokeWidth * 0.58f, center = Offset(headX, headY))
                                 }
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
