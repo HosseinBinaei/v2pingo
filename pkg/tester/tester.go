@@ -282,9 +282,16 @@ func TestProxyWithOptions(parent context.Context, cfg types.ProxyConfig, rawOpts
 				wg.Add(1)
 				go func(attempt int, timeout time.Duration) {
 					defer wg.Done()
+					out := probeOutcome{}
+					defer func() {
+						if r := recover(); r != nil {
+							out = probeOutcome{err: fmt.Errorf("panic while probing: %v", r)}
+						}
+						ch <- outcomeAt{attempt: attempt, out: out}
+					}()
 					attemptCtx, cancelAttempt := context.WithTimeout(probeCtx, timeout)
 					defer cancelAttempt()
-					ch <- outcomeAt{attempt: attempt, out: executeProbe(attemptCtx, client, opts.TargetURL)}
+					out = executeProbe(attemptCtx, client, opts.TargetURL)
 				}(attempt, timeout)
 			}
 			wg.Wait()
@@ -524,7 +531,15 @@ func newProxyHTTPClient(parent context.Context, cfg types.ProxyConfig, handshake
 	}
 
 	transport := &http.Transport{
-		DialContext: func(dc context.Context, network, addr string) (net.Conn, error) {
+		DialContext: func(dc context.Context, network, addr string) (conn net.Conn, err error) {
+			// http.Transport dials on its own goroutines, where a panic in a
+			// protocol implementation would take the whole process down.
+			defer func() {
+				if r := recover(); r != nil {
+					conn = nil
+					err = fmt.Errorf("panic while dialing through proxy: %v", r)
+				}
+			}()
 			destination := M.ParseSocksaddr(addr)
 			return dialer.DialContext(dc, network, destination)
 		},
@@ -695,25 +710,7 @@ func RunPoolWithOptions(ctx context.Context, configs []types.ProxyConfig, concur
 					if !ok {
 						return
 					}
-					// Phase 1 (method A): cheap TCP dial without a box.
-					// Dead nodes fail here and never pay box.New/Start + HTTP cost.
-					if err := TCPPrecheck(ctx, cfg, preTimeout); err != nil {
-						res := types.TestResult{
-							Config:      cfg,
-							Success:     false,
-							Error:       err,
-							Quality:     types.QualityUnreachable,
-							FailureKind: "precheck",
-							LastError:   err.Error(),
-						}
-						select {
-						case <-ctx.Done():
-							return
-						case results <- res:
-						}
-						continue
-					}
-					res := TestProxyWithOptions(ctx, cfg, opts)
+					res := safeTestConfig(ctx, cfg, opts, preTimeout)
 					select {
 					case <-ctx.Done():
 						return
@@ -743,4 +740,36 @@ drain:
 			}
 		}
 	}
+}
+
+// safeTestConfig runs precheck and the HTTP probes for one config, turning a
+// panic from any protocol implementation into a regular failed result: one
+// malformed node from a public subscription must never crash the app.
+func safeTestConfig(ctx context.Context, cfg types.ProxyConfig, opts TestOptions, preTimeout time.Duration) (res types.TestResult) {
+	defer func() {
+		if r := recover(); r != nil {
+			res = types.TestResult{
+				Config:      cfg,
+				Success:     false,
+				Error:       fmt.Errorf("panic while testing config: %v", r),
+				Quality:     types.QualityCoreError,
+				FailureKind: "panic",
+				CoreError:   true,
+				LastError:   fmt.Sprintf("panic: %v", r),
+			}
+		}
+	}()
+	// Phase 1 (method A): cheap TCP dial without a box.
+	// Dead nodes fail here and never pay box.New/Start + HTTP cost.
+	if err := TCPPrecheck(ctx, cfg, preTimeout); err != nil {
+		return types.TestResult{
+			Config:      cfg,
+			Success:     false,
+			Error:       err,
+			Quality:     types.QualityUnreachable,
+			FailureKind: "precheck",
+			LastError:   err.Error(),
+		}
+	}
+	return TestProxyWithOptions(ctx, cfg, opts)
 }

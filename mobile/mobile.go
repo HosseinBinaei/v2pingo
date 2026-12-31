@@ -197,7 +197,13 @@ type previewResult struct {
 // as JSON: {"totalLinks":N,"types":[{"type":"vless","count":N}],"warnings":[]}.
 // The downloaded payloads are cached, so a following Start does not download
 // them again.
-func (s *Session) Preview() (string, error) {
+func (s *Session) Preview() (result string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			result = ""
+			err = fmt.Errorf("internal error while fetching sources: %v", r)
+		}
+	}()
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -293,6 +299,17 @@ func (s *Session) Start(typesJSON string) error {
 
 	go func() {
 		defer cancel()
+		// A panic in any background step must end the run with an error
+		// instead of taking the whole app process down.
+		defer func() {
+			if r := recover(); r != nil {
+				s.mu.Lock()
+				if s.running {
+					s.finishLocked(phaseError, fmt.Sprintf("internal error: %v", r))
+				}
+				s.mu.Unlock()
+			}
+		}()
 
 		var warnings []string
 		links := s.fetch(ctx, mode, func(format string, args ...any) {
