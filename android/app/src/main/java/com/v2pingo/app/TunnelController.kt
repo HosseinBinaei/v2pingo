@@ -3,6 +3,8 @@ package com.v2pingo.app
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -155,13 +157,34 @@ object TunnelController {
         exit = newExit
     }
 
+    // systemDnsServers reads the resolvers of the real (non-VPN) internet
+    // network. Bootstrap DNS resolves the proxy server's own domain, so it
+    // must never be pointed at this app's tunnel DNS addresses (that would
+    // loop the lookup back into the tunnel and stall domain-based nodes).
     private fun systemDnsServers(context: Context): List<String> {
         return try {
-            val connectivity = context.getSystemService(ConnectivityManager::class.java)
-            val linkProperties = connectivity?.getLinkProperties(connectivity.activeNetwork)
-            linkProperties?.dnsServers?.mapNotNull { it.hostAddress }?.filter { it.isNotBlank() } ?: emptyList()
+            val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return emptyList()
+            val candidates = mutableListOf<Network>()
+            connectivity.activeNetwork?.let { candidates.add(it) }
+            @Suppress("DEPRECATION")
+            connectivity.allNetworks?.forEach { network ->
+                if (!candidates.contains(network)) candidates.add(network)
+            }
+            val servers = mutableListOf<String>()
+            for (network in candidates) {
+                val caps = connectivity.getNetworkCapabilities(network) ?: continue
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+                if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+                val dns = connectivity.getLinkProperties(network)?.dnsServers?.mapNotNull { it.hostAddress }.orEmpty()
+                for (server in dns) {
+                    if (server.isNotBlank() && server !in TUNNEL_DNS) servers.add(server)
+                }
+            }
+            servers
         } catch (e: Exception) {
             emptyList()
         }
     }
+
+    private val TUNNEL_DNS = setOf("172.19.0.2", "fdfe:dcba:9876::2")
 }

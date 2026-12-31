@@ -695,7 +695,8 @@ app through the gomobile-bindable `mobile/` package, which returns JSON snapshot
 polls. Healthy results and the selected server are kept on the device, so the server list and
 quick connect survive an app restart. One malformed node from a public subscription cannot take
 the app down: panics while testing a config become a failed result, and result snapshots are
-written off the main thread.
+written off the main thread. WireGuard and Hysteria2 links are excluded from the Android app
+completely (not counted, tested or listed); the CLI still supports both types.
 
 The app has two tabs. **Home** is the VPN dashboard: a large connect control, the selected
 server card, and while connected the live upload/download speed and totals (from sing-box's
@@ -722,8 +723,13 @@ old ones; without them the build falls back to the debug key. The APK currently 
 Connecting: the server list and the Home power control route the phone through a healthy node.
 The app starts a `VpnService` TUN and runs the same sing-box core in VPN mode (the `mobile` facade
 adds a `Tunnel` API plus a small platform bridge for `OpenTun`, socket protection and
-default-network updates). Client DNS is resolved over the proxy, private networks stay direct,
-the app's own traffic is excluded from the tunnel, and the default-network monitor never reports
+default-network updates). Client DNS is resolved over the proxy, private networks stay direct
+and the app's own traffic is excluded from the tunnel. The TUN uses sing-box's pure-userspace
+gVisor stack: the mixed/system stack routes TCP through a kernel listener inside the app, whose
+replies bypass the TUN once the app excludes itself from its own VPN, which made apps fail while
+the traffic counters still moved. The bootstrap DNS used to resolve the proxy server's domain is
+read from the underlying non-VPN network, so reconnecting never points it at the tunnel's own DNS
+servers. The default-network monitor never reports
 the TUN network itself as the underlying network (which would leave outbound dials without a
 usable interface). Android shows its VPN consent dialog on first use; the ongoing notification,
 the Home power control and the in-app banner offer Disconnect, and connecting to another server

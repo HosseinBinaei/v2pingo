@@ -447,7 +447,12 @@ func buildTunnelOptions(ctx context.Context, node *types.ProxyConfig, bootstrapD
 				"mtu":          9000,
 				"auto_route":   true,
 				"strict_route": true,
-				"stack":        "mixed",
+				// gVisor is a pure-userspace stack. The mixed/system stack
+				// routes TCP through a kernel listener inside this app, which
+				// breaks on Android because the app excludes itself from its
+				// own VPN (the listener's replies then bypass the TUN), so all
+				// app traffic stalls while the tunnel still reports traffic.
+				"stack": "gvisor",
 			},
 		},
 		"outbounds": outbounds,

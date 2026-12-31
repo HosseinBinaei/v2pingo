@@ -124,6 +124,13 @@ func TestBuildTunnelOptions(t *testing.T) {
 		if len(options.Inbounds) != 1 || options.Inbounds[0].Type != "tun" {
 			t.Fatalf("expected one tun inbound, got %+v", options.Inbounds)
 		}
+		// The app excludes itself from the VPN, so a kernel-listener stack
+		// (system/mixed) cannot route its replies back through the TUN; only
+		// the pure-userspace gVisor stack carries traffic reliably.
+		tunInbound, ok := options.Inbounds[0].Options.(*option.TunInboundOptions)
+		if !ok || tunInbound.Stack != "gvisor" {
+			t.Fatalf("tunnel must use the gvisor stack, got %#v", options.Inbounds[0].Options)
+		}
 		if options.Route == nil || options.Route.Final != "proxy" || !options.Route.AutoDetectInterface {
 			t.Fatalf("unexpected route options: %+v", options.Route)
 		}
