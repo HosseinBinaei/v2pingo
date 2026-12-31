@@ -331,8 +331,21 @@ func (m *tunnelMonitor) MyInterfaces() []string {
 }
 
 // UpdateDefaultInterface is the InterfaceUpdateListener method the platform
-// calls when the default network changes (index -1 means no network).
+// calls when the default network changes (index -1 means no network). The
+// update runs on a fresh goroutine because it calls back into Java
+// (GetInterfaces) from a Java callback: re-entering Go on that same Android
+// thread can trip the cgo stack split bug (golang/go#68760). libbox hops
+// goroutines the same way; waiting here keeps the call synchronous.
 func (m *tunnelMonitor) UpdateDefaultInterface(interfaceName string, interfaceIndex int32, isExpensive bool, isConstrained bool) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		m.updateDefaultInterface(interfaceName, interfaceIndex, isExpensive, isConstrained)
+	}()
+	<-done
+}
+
+func (m *tunnelMonitor) updateDefaultInterface(interfaceName string, interfaceIndex int32, isExpensive bool, isConstrained bool) {
 	m.platform.mu.Lock()
 	m.platform.isExpensive = isExpensive
 	m.platform.isConstrained = isConstrained

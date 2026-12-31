@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"net/netip"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
@@ -16,10 +20,13 @@ import (
 	"github.com/sagernet/sing-box/adapter/inbound"
 	"github.com/sagernet/sing-box/adapter/outbound"
 	"github.com/sagernet/sing-box/adapter/service"
+	"github.com/sagernet/sing-box/common/trafficcontrol"
 	"github.com/sagernet/sing-box/dns"
 	"github.com/sagernet/sing-box/dns/transport"
 	"github.com/sagernet/sing-box/dns/transport/hosts"
 	"github.com/sagernet/sing-box/dns/transport/local"
+	"github.com/sagernet/sing-box/experimental"
+	sblog "github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/protocol/direct"
 	"github.com/sagernet/sing-box/protocol/hysteria2"
@@ -31,6 +38,8 @@ import (
 	"github.com/sagernet/sing-box/protocol/vmess"
 	"github.com/sagernet/sing-box/protocol/wireguard"
 	singjson "github.com/sagernet/sing/common/json"
+	M "github.com/sagernet/sing/common/metadata"
+	"github.com/sagernet/sing/common/observable"
 	singservice "github.com/sagernet/sing/service"
 
 	"v2pingo/pkg/parser"
@@ -81,7 +90,40 @@ type Tunnel struct {
 
 	mu      sync.Mutex
 	box     *box.Box
+	traffic *trafficcontrol.Manager
 	running bool
+}
+
+// clashServerStub satisfies adapter.ClashServer. The tunnel config only sets
+// experimental.clash_api so box.New creates and attaches its traffic manager
+// (which counts bytes for routed connections); no HTTP controller is started.
+type clashServerStub struct{}
+
+func (clashServerStub) Name() string                                       { return "clash api" }
+func (clashServerStub) Start(adapter.StartStage) error                     { return nil }
+func (clashServerStub) Close() error                                       { return nil }
+func (clashServerStub) Mode() string                                       { return "" }
+func (clashServerStub) ModeList() []string                                 { return nil }
+func (clashServerStub) SetMode(string)                                     {}
+func (clashServerStub) AddModeUpdateHook(*observable.Subscriber[struct{}]) {}
+
+type trafficHolderKey struct{}
+
+type trafficHolder struct {
+	manager *trafficcontrol.Manager
+}
+
+var clashStubOnce sync.Once
+
+func registerClashStub() {
+	clashStubOnce.Do(func() {
+		experimental.RegisterClashServerConstructor(func(ctx context.Context, _ sblog.ObservableFactory, _ option.ClashAPIOptions) (adapter.ClashServer, error) {
+			if holder, ok := ctx.Value(trafficHolderKey{}).(*trafficHolder); ok {
+				holder.manager = singservice.PtrFromContext[trafficcontrol.Manager](ctx)
+			}
+			return clashServerStub{}, nil
+		})
+	})
 }
 
 // NewTunnel parses configJSON ({"rawLink":"...","bootstrapDns":["..."]}) and
@@ -142,8 +184,11 @@ func (t *Tunnel) Start() error {
 	if t.running {
 		return errors.New("tunnel is already running")
 	}
+	registerClashStub()
+	holder := &trafficHolder{}
+	baseCtx := context.WithValue(context.Background(), trafficHolderKey{}, holder)
 	platform := newTunnelPlatform(t.platform)
-	ctx := newTunnelContext(context.Background(), platform)
+	ctx := newTunnelContext(baseCtx, platform)
 	options, err := buildTunnelOptions(ctx, t.node, t.bootstrapDNS)
 	if err != nil {
 		return err
@@ -157,6 +202,7 @@ func (t *Tunnel) Start() error {
 		return fmt.Errorf("start tunnel: %w", err)
 	}
 	t.box = instance
+	t.traffic = holder.manager
 	t.running = true
 	return nil
 }
@@ -167,12 +213,119 @@ func (t *Tunnel) Stop() error {
 	t.mu.Lock()
 	instance := t.box
 	t.box = nil
+	t.traffic = nil
 	t.running = false
 	t.mu.Unlock()
 	if instance == nil {
 		return nil
 	}
 	return instance.Close()
+}
+
+// Traffic returns the tunnel's byte counters as JSON:
+// {"upload":N,"download":N,"connections":M,"running":true}. The totals are
+// counted by sing-box's traffic manager for every connection routed through
+// the tunnel, and start from zero when the tunnel starts.
+func (t *Tunnel) Traffic() string {
+	t.mu.Lock()
+	running := t.running
+	manager := t.traffic
+	t.mu.Unlock()
+	var upload, download int64
+	var connections int
+	if running && manager != nil {
+		upload, download = manager.Total()
+		connections = manager.ConnectionsLen()
+	}
+	data, err := json.Marshal(struct {
+		Upload      int64 `json:"upload"`
+		Download    int64 `json:"download"`
+		Connections int   `json:"connections"`
+		Running     bool  `json:"running"`
+	}{upload, download, connections, running})
+	if err != nil {
+		return `{"upload":0,"download":0,"connections":0,"running":false}`
+	}
+	return string(data)
+}
+
+// exitProbeURLs are queried through the proxy outbound (not the TUN) to learn
+// the IP websites see. Each returns the client IP as plain text.
+var exitProbeURLs = []string{"https://api.ipify.org", "https://ipv4.icanhazip.com"}
+
+// CheckExit sends an HTTPS request through the proxy outbound and returns the
+// exit IP as JSON: {"ip":"1.2.3.4","latencyMs":N} or {"error":"..."}. It
+// verifies that the proxy server is reachable and can carry TCP outside the
+// TUN path, and does not affect the tunnel traffic counters.
+func (t *Tunnel) CheckExit() string {
+	t.mu.Lock()
+	instance := t.box
+	running := t.running
+	t.mu.Unlock()
+	if !running || instance == nil {
+		return `{"error":"tunnel is not running"}`
+	}
+	var proxy adapter.Outbound
+	if candidate, ok := instance.Outbound().Outbound("proxy"); ok {
+		proxy = candidate
+	} else if candidate, ok := instance.Endpoint().Get("proxy"); ok {
+		proxy = candidate
+	}
+	if proxy == nil {
+		return `{"error":"proxy outbound is unavailable"}`
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			return proxy.DialContext(ctx, network, M.ParseSocksaddr(address))
+		},
+		ForceAttemptHTTP2:   false,
+		DisableKeepAlives:   true,
+		TLSHandshakeTimeout: 8 * time.Second,
+	}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport}
+	var lastErr error
+	for _, probeURL := range exitProbeURLs {
+		started := time.Now()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, probeURL, nil)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 128))
+		resp.Body.Close()
+		if readErr != nil {
+			lastErr = readErr
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			lastErr = fmt.Errorf("%s returned HTTP %d", probeURL, resp.StatusCode)
+			continue
+		}
+		addr, err := netip.ParseAddr(strings.TrimSpace(string(body)))
+		if err != nil {
+			lastErr = errors.New("unexpected exit IP response")
+			continue
+		}
+		data, _ := json.Marshal(struct {
+			IP        string `json:"ip"`
+			LatencyMs int64  `json:"latencyMs"`
+		}{addr.String(), time.Since(started).Milliseconds()})
+		return string(data)
+	}
+	message := "exit check failed"
+	if lastErr != nil {
+		message = lastErr.Error()
+	}
+	data, _ := json.Marshal(map[string]string{"error": message})
+	return string(data)
 }
 
 // Running reports whether the tunnel is currently up.
@@ -265,6 +418,9 @@ func buildTunnelOptions(ctx context.Context, node *types.ProxyConfig, bootstrapD
 
 	config := map[string]any{
 		"log": map[string]any{"disabled": true, "level": "panic"},
+		// Presence of clash_api makes sing-box create and attach its traffic
+		// manager; registerClashStub supplies a no-op server for it.
+		"experimental": map[string]any{"clash_api": map[string]any{}},
 		"dns": map[string]any{
 			"servers": []any{
 				map[string]any{

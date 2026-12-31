@@ -1,13 +1,20 @@
 package mobile
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/option"
 	tun "github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/control"
@@ -140,6 +147,11 @@ func TestBuildTunnelOptions(t *testing.T) {
 		}
 		if len(options.Route.Rules) != 3 {
 			t.Fatalf("expected sniff, hijack-dns and private-direct rules, got %d", len(options.Route.Rules))
+		}
+		// clash_api makes box.New attach the traffic manager whose totals the
+		// app shows as upload/download; the stub server fills its slot.
+		if options.Experimental == nil || options.Experimental.ClashAPI == nil {
+			t.Fatalf("tunnel options must enable experimental.clash_api for the traffic manager")
 		}
 	})
 
@@ -292,5 +304,195 @@ func TestTunnelPlatformProtect(t *testing.T) {
 	}
 	if protected != 42 {
 		t.Errorf("Protected fd = %d, want 42", protected)
+	}
+}
+
+func TestTunnelCountersWhenNotRunning(t *testing.T) {
+	tunnel := &Tunnel{}
+	var traffic struct {
+		Upload      int64 `json:"upload"`
+		Download    int64 `json:"download"`
+		Connections int   `json:"connections"`
+		Running     bool  `json:"running"`
+	}
+	if err := json.Unmarshal([]byte(tunnel.Traffic()), &traffic); err != nil {
+		t.Fatalf("invalid Traffic JSON: %v", err)
+	}
+	if traffic.Running || traffic.Upload != 0 || traffic.Download != 0 || traffic.Connections != 0 {
+		t.Errorf("idle tunnel must report zero traffic, got %+v", traffic)
+	}
+	if raw := tunnel.CheckExit(); !strings.Contains(raw, `"error"`) {
+		t.Errorf("CheckExit on an idle tunnel must return an error JSON, got %q", raw)
+	}
+}
+
+// startTestSOCKS5 runs a minimal no-auth SOCKS5 CONNECT proxy on localhost so
+// the tunnel outbound stack can be exercised without a real VPN server.
+func startTestSOCKS5(t *testing.T) (string, func()) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen socks5: %v", err)
+	}
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go serveTestSOCKS5(conn)
+		}
+	}()
+	return listener.Addr().String(), func() { _ = listener.Close() }
+}
+
+func serveTestSOCKS5(conn net.Conn) {
+	defer conn.Close()
+	reader := bufio.NewReader(conn)
+	greeting := make([]byte, 2)
+	if _, err := io.ReadFull(reader, greeting); err != nil || greeting[0] != 5 {
+		return
+	}
+	methods := make([]byte, int(greeting[1]))
+	if _, err := io.ReadFull(reader, methods); err != nil {
+		return
+	}
+	if _, err := conn.Write([]byte{5, 0}); err != nil {
+		return
+	}
+	request := make([]byte, 4)
+	if _, err := io.ReadFull(reader, request); err != nil || request[0] != 5 || request[1] != 1 {
+		return
+	}
+	var host string
+	switch request[3] {
+	case 1:
+		raw := make([]byte, 4)
+		if _, err := io.ReadFull(reader, raw); err != nil {
+			return
+		}
+		host = net.IP(raw).String()
+	case 3:
+		length := make([]byte, 1)
+		if _, err := io.ReadFull(reader, length); err != nil {
+			return
+		}
+		raw := make([]byte, int(length[0]))
+		if _, err := io.ReadFull(reader, raw); err != nil {
+			return
+		}
+		host = string(raw)
+	case 4:
+		raw := make([]byte, 16)
+		if _, err := io.ReadFull(reader, raw); err != nil {
+			return
+		}
+		host = net.IP(raw).String()
+	default:
+		return
+	}
+	portBytes := make([]byte, 2)
+	if _, err := io.ReadFull(reader, portBytes); err != nil {
+		return
+	}
+	port := int(portBytes[0])<<8 | int(portBytes[1])
+	target, err := net.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	if err != nil {
+		_, _ = conn.Write([]byte{5, 1, 0, 1, 0, 0, 0, 0, 0, 0})
+		return
+	}
+	defer target.Close()
+	if _, err := conn.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0}); err != nil {
+		return
+	}
+	go func() {
+		_, _ = io.Copy(target, reader)
+		if tcp, ok := target.(*net.TCPConn); ok {
+			_ = tcp.CloseWrite()
+		}
+	}()
+	_, _ = io.Copy(conn, target)
+}
+
+// TestTunnelTrafficManagerAndExitCheck builds a tunnel box without the TUN
+// inbound (the local test has no TUN device), against a local SOCKS5 proxy and
+// a local HTTP probe endpoint. It verifies that experimental.clash_api +
+// the stub server hand the traffic manager to the tunnel and that CheckExit
+// dials through the proxy outbound and parses the exit IP.
+func TestTunnelTrafficManagerAndExitCheck(t *testing.T) {
+	socksAddr, stopSocks := startTestSOCKS5(t)
+	defer stopSocks()
+
+	probe := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "203.0.113.7\n")
+	}))
+	defer probe.Close()
+	originalProbes := exitProbeURLs
+	exitProbeURLs = []string{probe.URL}
+	defer func() { exitProbeURLs = originalProbes }()
+
+	node, err := parser.ParseAndConvert("socks5://"+socksAddr+"#local", 1)
+	if err != nil {
+		t.Fatalf("parse socks node: %v", err)
+	}
+	fake := &fakePlatform{interfacesJSON: `[
+		{"name":"lo","index":1,"mtu":65536,"addresses":["127.0.0.1/8"],"flags":21,"type":3,"dns":[],"gateway":[],"metered":false}
+	]`}
+	registerClashStub()
+	holder := &trafficHolder{}
+	platform := newTunnelPlatform(fake)
+	ctx := newTunnelContext(context.WithValue(context.Background(), trafficHolderKey{}, holder), platform)
+	options, err := buildTunnelOptions(ctx, node, "10.0.0.1")
+	if err != nil {
+		t.Fatalf("buildTunnelOptions: %v", err)
+	}
+	if len(options.Inbounds) != 1 || options.Inbounds[0].Type != "tun" {
+		t.Fatalf("expected a tun inbound before stripping, got %+v", options.Inbounds)
+	}
+	options.Inbounds = nil
+	instance, err := box.New(box.Options{Context: ctx, Options: *options})
+	if err != nil {
+		t.Fatalf("box.New: %v", err)
+	}
+	// The real TUN stack starts the interface monitor and gets a default
+	// interface report from the platform; without the stack the test reports
+	// it directly so the dialer can select the loopback interface.
+	monitor, ok := platform.networkManager.InterfaceMonitor().(*tunnelMonitor)
+	if !ok {
+		t.Fatal("box did not create the platform tunnel monitor")
+	}
+	monitor.UpdateDefaultInterface("lo", 1, false, false)
+	if err := instance.Start(); err != nil {
+		_ = instance.Close()
+		t.Fatalf("box start: %v", err)
+	}
+	if holder.manager == nil {
+		_ = instance.Close()
+		t.Fatal("the clash stub did not capture the traffic manager")
+	}
+	tunnel := &Tunnel{box: instance, traffic: holder.manager, running: true}
+	defer func() {
+		tunnel.running = false
+		_ = instance.Close()
+	}()
+
+	var traffic struct {
+		Running bool `json:"running"`
+	}
+	if err := json.Unmarshal([]byte(tunnel.Traffic()), &traffic); err != nil || !traffic.Running {
+		t.Fatalf("expected a running traffic snapshot, got %q (err %v)", tunnel.Traffic(), err)
+	}
+
+	var exit struct {
+		IP        string `json:"ip"`
+		LatencyMs int64  `json:"latencyMs"`
+		Error     string `json:"error"`
+	}
+	raw := tunnel.CheckExit()
+	if err := json.Unmarshal([]byte(raw), &exit); err != nil {
+		t.Fatalf("invalid CheckExit JSON %q: %v", raw, err)
+	}
+	if exit.Error != "" || exit.IP != "203.0.113.7" {
+		t.Fatalf("CheckExit must return the probe's IP through the proxy, got %s", raw)
 	}
 }
