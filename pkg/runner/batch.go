@@ -69,6 +69,34 @@ func loadCheckpoint(path string) int {
 	return n
 }
 
+// loadSavedLinks returns the raw links already present in the results file so a
+// resumed run never appends the same link twice. A missing file is an empty set.
+func loadSavedLinks(path string) (map[string]bool, error) {
+	saved := make(map[string]bool)
+	if path == "" {
+		return saved, nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return saved, nil
+		}
+		return nil, fmt.Errorf("failed to open results file %s: %w", path, err)
+	}
+	defer f.Close()
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		if line := strings.TrimSpace(scanner.Text()); line != "" {
+			saved[line] = true
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read results file %s: %w", path, err)
+	}
+	return saved, nil
+}
+
 func saveCheckpoint(path string, completed int) error {
 	if path == "" {
 		return nil
@@ -132,6 +160,13 @@ func RunBatches(ctx context.Context, rawLinks []string, cfg BatchConfig, onResul
 		return nil
 	}
 
+	// Links already in the results file (from a cancelled batch or an earlier
+	// run) are never appended a second time when a batch is re-tested.
+	savedLinks, err := loadSavedLinks(resultsFile)
+	if err != nil {
+		return err
+	}
+
 	testOpts := tester.TestOptions{
 		TargetURL:      cfg.TargetURL,
 		Timeout:        cfg.Timeout,
@@ -176,7 +211,8 @@ func RunBatches(ctx context.Context, rawLinks []string, cfg BatchConfig, onResul
 			batchOpts := testOpts
 			batchOpts.OnProbe = cfg.OnProbe
 			tester.RunPoolWithOptions(ctx, configs, cfg.Concurrency, batchOpts, func(res types.TestResult) {
-				if reporter.IsSavable(res) {
+				if reporter.IsSavable(res) && !savedLinks[res.Config.RawLink] {
+					savedLinks[res.Config.RawLink] = true
 					batchLinks = append(batchLinks, res.Config.RawLink)
 				}
 				if _, seen := batchResults[res.Config.Index]; !seen {
@@ -188,7 +224,11 @@ func RunBatches(ctx context.Context, rawLinks []string, cfg BatchConfig, onResul
 				}
 			})
 			configs = nil
-			if detailWriter != nil && detailErr == nil {
+			// A cancelled batch is incomplete: its healthy links found so far are
+			// still saved (a resumed run deduplicates them), but its details rows
+			// and checkpoint wait for a run that completes the batch.
+			cancelled := ctx.Err() != nil
+			if detailWriter != nil && !cancelled && detailErr == nil {
 				for _, idx := range batchOrder {
 					if _, err := detailWriter.WriteString(reporter.DetailLine(batchResults[idx]) + "\n"); err != nil {
 						detailErr = err
@@ -197,18 +237,26 @@ func RunBatches(ctx context.Context, rawLinks []string, cfg BatchConfig, onResul
 				}
 			}
 			if detailWriter != nil {
-				if err := detailWriter.Flush(); err != nil && detailErr == nil {
-					detailErr = err
-				}
-				if err := detailFile.Close(); err != nil && detailErr == nil {
-					detailErr = err
+				if cancelled {
+					// Nothing buffered for this batch may reach the details file.
+					_ = detailFile.Close()
+				} else {
+					if err := detailWriter.Flush(); err != nil && detailErr == nil {
+						detailErr = err
+					}
+					if err := detailFile.Close(); err != nil && detailErr == nil {
+						detailErr = err
+					}
 				}
 			}
-			if detailErr != nil {
+			if !cancelled && detailErr != nil {
 				return fmt.Errorf("failed to write details file %s: %w", detailsFile, detailErr)
 			}
 			if err := reporter.AppendLinks(resultsFile, batchLinks); err != nil {
 				return err
+			}
+			if cancelled {
+				return ctx.Err()
 			}
 		}
 
