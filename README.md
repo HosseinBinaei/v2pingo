@@ -678,13 +678,25 @@ Force non-interactive CLI mode (CI, scripts, piping) with:
 ## Android app
 
 The `android/` folder holds a Kotlin/Compose app that wraps the same Go core. It fetches the
-sources, lets you pick the config types, shows live progress and lists the healthy nodes with
-their latency, ready to copy, share or connect through. The interface is a light, RTL-aware
-design localized in Persian and English. The sources field starts empty: the "Default configs"
-button fills it with the repository's [`sub-input.txt`](sub-input.txt) list, synced into the APK
-at build time, while users with their own subscriptions or share links can paste or type them
-directly. The Go core is exposed to the app through the gomobile-bindable `mobile/` package, which
-returns JSON snapshots that the app polls.
+sources, lets you pick the config types, tests the nodes and turns the healthy ones into a
+server list for one-tap connection. The interface is a light, RTL-aware design localized in
+Persian and English. The sources field starts empty: the "Default configs" button fills it with
+the repository's [`sub-input.txt`](sub-input.txt) list, synced into the APK at build time, while
+users with their own subscriptions or share links can paste or type them directly. The Go core is
+exposed to the app through the gomobile-bindable `mobile/` package, which returns JSON snapshots
+that the app polls. Healthy results and the selected server are kept on the device, so the
+server list and quick connect survive an app restart.
+
+The app has two tabs. **Home** is the VPN dashboard: a large connect control, the selected
+server card, and while connected the live upload/download speed and totals (from sing-box's
+traffic manager), a throughput chart, the connection timer and the exit IP check (an HTTPS
+request made through the proxy outbound). **Servers** lists the healthy nodes sorted by latency
+with their protocol, latency and resolved IP; each row can be selected or connected directly.
+The test flow (sources, config types, live progress) opens from either tab. Server rows and the
+dashboard show the server IP, country flag and localized country name from bundled offline
+[DB-IP Lite](https://db-ip.com) country databases (CC BY 4.0) that the Android workflow downloads
+at build time; city, region and ISP are added from ipwho.is when reachable. The database files
+are not committed to the repository.
 
 The app is built entirely on GitHub Actions (no Android SDK or Android Studio is needed locally):
 [`.github/workflows/android.yml`](.github/workflows/android.yml) builds `mobile/` into an AAR with
@@ -697,13 +709,16 @@ Signing: when the repository has the `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KE
 old ones; without them the build falls back to the debug key. The APK currently builds
 `arm64-v8a` only.
 
-Connecting: the results screen can also route the phone through a healthy node. The app starts a
-`VpnService` TUN and runs the same sing-box core in VPN mode (the `mobile` facade adds a `Tunnel`
-API plus a small platform bridge for `OpenTun`, socket protection and default-network updates).
-Client DNS is resolved over the proxy, private networks stay direct and the app's own traffic is
-excluded from the tunnel. Android shows its VPN consent dialog on first use; the ongoing
-notification and the in-app banner offer Disconnect. Split tunnelling, kill switch and automatic
-reconnect are not part of this first version.
+Connecting: the server list and the Home power control route the phone through a healthy node.
+The app starts a `VpnService` TUN and runs the same sing-box core in VPN mode (the `mobile` facade
+adds a `Tunnel` API plus a small platform bridge for `OpenTun`, socket protection and
+default-network updates). Client DNS is resolved over the proxy, private networks stay direct,
+the app's own traffic is excluded from the tunnel, and the default-network monitor never reports
+the TUN network itself as the underlying network (which would leave outbound dials without a
+usable interface). Android shows its VPN consent dialog on first use; the ongoing notification,
+the Home power control and the in-app banner offer Disconnect, and connecting to another server
+switches the tunnel without leaving the app. Split tunnelling, kill switch and automatic
+reconnect are not part of this version.
 
 ---
 

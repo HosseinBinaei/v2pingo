@@ -74,6 +74,15 @@ jobs:
             ./mobile
           ls -lh android/app/libs/v2pingo.aar
 
+      - name: Download GeoIP country databases
+        run: |
+          mkdir -p android/app/src/main/assets
+          curl -fsSL --retry 3 -o android/app/src/main/assets/geoip-v4.mmdb \
+            "https://github.com/sapics/ip-location-db/releases/download/latest/dbip-country-ipv4.mmdb"
+          curl -fsSL --retry 3 -o android/app/src/main/assets/geoip-v6.mmdb \
+            "https://github.com/sapics/ip-location-db/releases/download/latest/dbip-country-ipv6.mmdb"
+          ls -lh android/app/src/main/assets
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 

@@ -1,13 +1,70 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">v2pingo</string>
-    <string name="tagline">proxy health tester</string>
+    <string name="tagline">fast, private, reliable</string>
+
+    <string name="tab_home">Home</string>
+    <string name="tab_servers">Servers</string>
+
+    <string name="status_connected">Connected</string>
+    <string name="status_connecting">Connecting</string>
+    <string name="status_disconnected">Disconnected</string>
+    <string name="status_failed">Connection failed</string>
+    <string name="tap_to_connect_hint">Tap to connect to the selected server</string>
+    <string name="no_servers_short_hint">Run a test to find healthy servers first</string>
+    <string name="selected_server">Selected server</string>
+    <string name="change_server">Change server</string>
+    <string name="server_selected_desc">Selected</string>
+
+    <string name="no_servers_title">No servers yet</string>
+    <string name="no_servers_body">Fetch your sources, run a test and keep the healthy nodes here for one-tap connection.</string>
+    <string name="start_testing">Start testing</string>
+    <string name="test_again">Test again</string>
+    <string name="all_servers">All servers</string>
+
+    <string name="servers_title">Servers</string>
+    <string name="servers_subtitle">%1$d healthy nodes · sorted by latency</string>
+    <string name="servers_subtitle_empty">Healthy nodes will appear here after a test</string>
+    <string name="results_list_title">All servers</string>
+    <string name="best_latency">Fastest · %1$d ms</string>
+    <string name="healthy_nodes_unit">healthy nodes</string>
+    <string name="breakdown_line">%1$d tested · %2$d failed · %3$d flaky · %4$d unreachable</string>
+    <string name="run_canceled_note">The test was canceled; healthy links found before the cancel were kept.</string>
+    <string name="run_error_prefix">Run failed: %1$s</string>
+    <string name="new_test">New test</string>
+    <string name="copy_links">Copy links</string>
+    <string name="share_links">Share healthy links</string>
+    <string name="copied_links">Healthy links copied</string>
+
+    <string name="live_traffic_title">Live traffic</string>
+    <string name="live_traffic_subtitle">%1$d active connections</string>
+    <string name="download_label">Download</string>
+    <string name="upload_label">Upload</string>
+    <string name="total_traffic">Total %1$s</string>
+    <string name="total_traffic_short">Total %1$s</string>
+    <string name="traffic_idle_hint">No traffic through the tunnel yet. Open a website, or reconnect if the counters stay at zero.</string>
+    <string name="exit_ip_label">Exit IP</string>
+    <string name="exit_ip_checking">Checking…</string>
+    <string name="exit_ip_latency">%1$d ms</string>
+    <string name="exit_ip_retry">Check again</string>
+    <string name="exit_check_failed">Exit check failed</string>
+
+    <string name="tunnel_connect">Connect</string>
+    <string name="tunnel_connect_desc">Connect to %1$s</string>
+    <string name="tunnel_connecting">Connecting…</string>
+    <string name="tunnel_connected">Connected</string>
+    <string name="tunnel_connecting_to">Connecting to %1$s…</string>
+    <string name="tunnel_failed">VPN failed: %1$s</string>
+    <string name="tunnel_failed_hint">Tap to try again</string>
+    <string name="tunnel_dismiss">Dismiss</string>
+    <string name="tunnel_disconnect">Disconnect</string>
+    <string name="tunnel_notification_title">v2pingo VPN</string>
+    <string name="tunnel_channel_name">VPN tunnel</string>
 
     <string name="hero_title">Find the nodes that actually work.</string>
     <string name="hero_body">Load the bundled configs or paste your own subscriptions, then keep the healthy nodes with their latency and stability.</string>
 
     <string name="sources_title">Sources</string>
-    <string name="sources_label">Subscription URLs or share links</string>
     <string name="sources_placeholder" translatable="false">https://example.com/sub.txt\nvless://...\nsocks5://1.2.3.4:1080</string>
     <string name="paste_button">Paste</string>
     <string name="default_configs">Default configs</string>
@@ -28,6 +85,7 @@
     <string name="preview_button">Fetch and choose types</string>
     <string name="preview_loading">Fetching sources…</string>
     <string name="privacy_note">Results stay on this phone. Nothing is uploaded to paste services.</string>
+    <string name="geo_attribution">GeoIP data by DB-IP (db-ip.com), CC BY 4.0</string>
 
     <string name="types_screen_title">Choose config types</string>
     <string name="types_found_suffix">links found in your sources</string>
@@ -57,41 +115,10 @@
     <string name="phase_done">Done</string>
     <string name="phase_canceled">Canceled</string>
     <string name="phase_error">Failed</string>
-    <string name="tested_label">Tested</string>
     <string name="healthy_label">Healthy</string>
     <string name="dead_label">Failed</string>
     <string name="flaky_label">Flaky</string>
-    <string name="core_error_label">Core errors</string>
     <string name="unreachable_label">Unreachable</string>
-    <string name="elapsed_label">Elapsed</string>
-
-    <string name="results_title">Test results</string>
-    <string name="results_subtitle">Healthy nodes, ranked by latency</string>
-    <string name="healthy_nodes_unit">healthy nodes</string>
-    <string name="best_latency">Fastest · %1$d ms</string>
-    <string name="breakdown_line">%1$d tested · %2$d failed · %3$d flaky · %4$d unreachable</string>
-    <string name="run_canceled_note">The test was canceled; healthy links found before the cancel were kept.</string>
-    <string name="run_error_prefix">Run failed: %1$s</string>
-    <string name="no_healthy_title">No healthy node was found.</string>
-    <string name="no_healthy_body">Try a different test URL or success threshold and run again.</string>
-    <string name="results_list_title">Healthy nodes</string>
-    <string name="copy_links">Copy links</string>
-    <string name="share_file">Share</string>
-    <string name="share_links">Share healthy links</string>
-    <string name="new_run">New test</string>
-    <string name="copied_links">Healthy links copied</string>
-
-    <string name="tunnel_connect">Connect</string>
-    <string name="tunnel_connect_desc">Connect to %1$s</string>
-    <string name="tunnel_connect_best">Connect to best node</string>
-    <string name="tunnel_connecting">Connecting…</string>
-    <string name="tunnel_connected">Connected</string>
-    <string name="tunnel_connecting_to">Connecting to %1$s…</string>
-    <string name="tunnel_failed">VPN failed: %1$s</string>
-    <string name="tunnel_dismiss">Dismiss</string>
-    <string name="tunnel_disconnect">Disconnect</string>
-    <string name="tunnel_notification_title">v2pingo VPN</string>
-    <string name="tunnel_channel_name">VPN tunnel</string>
 
     <string name="cancel">Cancel</string>
     <string name="notification_channel_name">Test run</string>

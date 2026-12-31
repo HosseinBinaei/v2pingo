@@ -1,13 +1,70 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">v2pingo</string>
-    <string name="tagline">تستر سلامت پروکسی</string>
+    <string name="tagline">سریع، خصوصی، مطمئن</string>
+
+    <string name="tab_home">خانه</string>
+    <string name="tab_servers">سرورها</string>
+
+    <string name="status_connected">متصل</string>
+    <string name="status_connecting">در حال اتصال</string>
+    <string name="status_disconnected">قطع</string>
+    <string name="status_failed">اتصال ناموفق</string>
+    <string name="tap_to_connect_hint">برای اتصال به سرور انتخاب‌شده ضربه بزن</string>
+    <string name="no_servers_short_hint">برای شروع، اول سرورها را تست کن</string>
+    <string name="selected_server">سرور انتخاب‌شده</string>
+    <string name="change_server">تغییر سرور</string>
+    <string name="server_selected_desc">انتخاب‌شده</string>
+
+    <string name="no_servers_title">هنوز سروری نداری</string>
+    <string name="no_servers_body">منابع را دریافت و سرورها را تست کن تا نودهای سالم برای اتصال یک‌ضربه‌ای اینجا جمع شوند.</string>
+    <string name="start_testing">شروع تست</string>
+    <string name="test_again">تست دوباره</string>
+    <string name="all_servers">همهٔ سرورها</string>
+
+    <string name="servers_title">سرورها</string>
+    <string name="servers_subtitle">%1$d نود سالم · مرتب بر اساس تأخیر</string>
+    <string name="servers_subtitle_empty">نودهای سالم بعد از تست اینجا نمایش داده می‌شوند</string>
+    <string name="results_list_title">همهٔ سرورها</string>
+    <string name="best_latency">سریع‌ترین · %1$d میلی‌ثانیه</string>
+    <string name="healthy_nodes_unit">نود سالم</string>
+    <string name="breakdown_line">%1$d تست‌شده · %2$d ناموفق · %3$d ناپایدار · %4$d غیرقابل‌دسترس</string>
+    <string name="run_canceled_note">تست لغو شد؛ لینک‌های سالمِ پیدا‌شده تا لحظهٔ لغو نگه داشته شدند.</string>
+    <string name="run_error_prefix">اجرا با خطا متوقف شد: %1$s</string>
+    <string name="new_test">تست جدید</string>
+    <string name="copy_links">کپی لینک‌ها</string>
+    <string name="share_links">اشتراک‌گذاری لینک‌های سالم</string>
+    <string name="copied_links">لینک‌های سالم کپی شد</string>
+
+    <string name="live_traffic_title">ترافیک زنده</string>
+    <string name="live_traffic_subtitle">%1$d اتصال فعال</string>
+    <string name="download_label">دانلود</string>
+    <string name="upload_label">آپلود</string>
+    <string name="total_traffic">مجموع %1$s</string>
+    <string name="total_traffic_short">مجموع %1$s</string>
+    <string name="traffic_idle_hint">هنوز ترافیکی از تونل عبور نکرده؛ یک سایت باز کن یا اگر شمارنده صفر ماند، دوباره وصل شو.</string>
+    <string name="exit_ip_label">IP خروجی</string>
+    <string name="exit_ip_checking">در حال بررسی…</string>
+    <string name="exit_ip_latency">%1$d میلی‌ثانیه</string>
+    <string name="exit_ip_retry">بررسی دوباره</string>
+    <string name="exit_check_failed">بررسی IP خروجی ناموفق بود</string>
+
+    <string name="tunnel_connect">اتصال</string>
+    <string name="tunnel_connect_desc">اتصال به %1$s</string>
+    <string name="tunnel_connecting">در حال اتصال…</string>
+    <string name="tunnel_connected">متصل شد</string>
+    <string name="tunnel_connecting_to">در حال اتصال به %1$s…</string>
+    <string name="tunnel_failed">خطای اتصال: %1$s</string>
+    <string name="tunnel_failed_hint">برای تلاش دوباره ضربه بزن</string>
+    <string name="tunnel_dismiss">بستن</string>
+    <string name="tunnel_disconnect">قطع اتصال</string>
+    <string name="tunnel_notification_title">VPN v2pingo</string>
+    <string name="tunnel_channel_name">تونل VPN</string>
 
     <string name="hero_title">نودهایی که واقعاً کار می‌کنند را پیدا کن.</string>
     <string name="hero_body">کانفیگ‌های پیش‌فرض را لود کن یا اشتراک‌های خودت را بچسبان؛ بعد نودهای سالم را با تأخیر و پایداری‌شان بردار.</string>
 
     <string name="sources_title">منابع</string>
-    <string name="sources_label">آدرس اشتراک‌ها یا لینک‌ها</string>
     <string name="paste_button">چسباندن</string>
     <string name="default_configs">کانفیگ‌های پیش‌فرض</string>
     <string name="sources_hint">هر خط یک آدرس یا لینک</string>
@@ -27,6 +84,7 @@
     <string name="preview_button">دریافت و انتخاب نوع</string>
     <string name="preview_loading">در حال دریافت منابع…</string>
     <string name="privacy_note">نتایج فقط روی همین گوشی می‌مانند؛ چیزی به سرویس‌های paste ارسال نمی‌شود.</string>
+    <string name="geo_attribution">دادهٔ موقعیت جغرافیایی از DB-IP (db-ip.com) با مجوز CC BY 4.0</string>
 
     <string name="types_screen_title">انتخاب نوع کانفیگ</string>
     <string name="types_found_suffix">لینک در منابع پیدا شد</string>
@@ -56,41 +114,10 @@
     <string name="phase_done">تمام شد</string>
     <string name="phase_canceled">لغو شد</string>
     <string name="phase_error">خطا</string>
-    <string name="tested_label">تست‌شده</string>
     <string name="healthy_label">سالم</string>
     <string name="dead_label">ناموفق</string>
     <string name="flaky_label">ناپایدار</string>
-    <string name="core_error_label">خطای هسته</string>
     <string name="unreachable_label">غیرقابل‌دسترس</string>
-    <string name="elapsed_label">زمان</string>
-
-    <string name="results_title">نتیجهٔ تست</string>
-    <string name="results_subtitle">نودهای سالم، مرتب‌شده بر اساس تأخیر</string>
-    <string name="healthy_nodes_unit">نود سالم</string>
-    <string name="best_latency">سریع‌ترین · %1$d میلی‌ثانیه</string>
-    <string name="breakdown_line">%1$d تست‌شده · %2$d ناموفق · %3$d ناپایدار · %4$d غیرقابل‌دسترس</string>
-    <string name="run_canceled_note">تست لغو شد؛ لینک‌های سالمِ پیدا‌شده تا لحظهٔ لغو نگه داشته شدند.</string>
-    <string name="run_error_prefix">اجرا با خطا متوقف شد: %1$s</string>
-    <string name="no_healthy_title">هیچ نود سالمی پیدا نشد.</string>
-    <string name="no_healthy_body">آدرس هدف یا آستانهٔ موفقیت را عوض کن و دوباره تست بگیر.</string>
-    <string name="results_list_title">نودهای سالم</string>
-    <string name="copy_links">کپی لینک‌ها</string>
-    <string name="share_file">اشتراک‌گذاری</string>
-    <string name="share_links">اشتراک‌گذاری لینک‌های سالم</string>
-    <string name="new_run">تست جدید</string>
-    <string name="copied_links">لینک‌های سالم کپی شد</string>
-
-    <string name="tunnel_connect">اتصال</string>
-    <string name="tunnel_connect_desc">اتصال به %1$s</string>
-    <string name="tunnel_connect_best">اتصال به بهترین نود</string>
-    <string name="tunnel_connecting">در حال اتصال…</string>
-    <string name="tunnel_connected">متصل شد</string>
-    <string name="tunnel_connecting_to">در حال اتصال به %1$s…</string>
-    <string name="tunnel_failed">خطای اتصال: %1$s</string>
-    <string name="tunnel_dismiss">بستن</string>
-    <string name="tunnel_disconnect">قطع اتصال</string>
-    <string name="tunnel_notification_title">تونل v2pingo</string>
-    <string name="tunnel_channel_name">تونل VPN</string>
 
     <string name="cancel">لغو</string>
     <string name="notification_channel_name">اجرای تست</string>

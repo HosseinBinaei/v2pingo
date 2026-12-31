@@ -24,10 +24,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-enum class Screen { SETUP, TYPES, RUNNING, RESULTS }
+enum class Screen { HOME, SERVERS, SETUP, TYPES, RUNNING }
 
 data class UiState(
-    val screen: Screen = Screen.SETUP,
+    val screen: Screen = Screen.HOME,
     val busy: Boolean = false,
     val sourcesText: String = "",
     val targetUrl: String = "https://cloudflare.com",
@@ -41,6 +41,7 @@ data class UiState(
     val selectedTypes: Set<String> = emptySet(),
     val progress: RunProgress = RunProgress(),
     val results: List<HealthyResult> = emptyList(),
+    val selectedLink: String? = null,
     val notice: String? = null,
     val cancelRequested: Boolean = false,
 )
@@ -57,6 +58,8 @@ object AppState {
     private var pollJob: Job? = null
     private var appContext: Context? = null
     private var defaultSources: String = ""
+    private var resultsFile: File? = null
+    private var wizardReturn: Screen = Screen.SERVERS
 
     // The default subscription list bundled from the repository's
     // sub-input.txt (the same list the CLI ships).
@@ -71,7 +74,10 @@ object AppState {
         val app = context.applicationContext
         appContext = app
         defaultSources = loadDefaultSources(app)
+        resultsFile = File(app.filesDir, "last_session.json")
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val saved = resultsFile?.let { JsonParsing.loadSession(it) }
+        GeoCache.start(app)
         state = state.copy(
             // The field starts empty: the user either loads the bundled
             // defaults with the "Default configs" button or types/pastes their
@@ -84,6 +90,9 @@ object AppState {
             minSuccessRate = prefs.getString("minSuccess", "0.5") ?: "0.5",
             batchSize = prefs.getString("batchSize", "1000") ?: "1000",
             refresh = prefs.getBoolean("refresh", false),
+            results = saved?.results.orEmpty(),
+            progress = saved?.progress ?: RunProgress(),
+            selectedLink = prefs.getString("selectedLink", null),
         )
     }
 
@@ -114,6 +123,7 @@ object AppState {
         val combined = if (current.isEmpty()) addition else current + "\n" + addition
         state = state.copy(sourcesText = combined, notice = null)
     }
+
     fun setTargetUrl(text: String) { state = state.copy(targetUrl = text) }
     fun setConcurrency(text: String) { state = state.copy(concurrency = text) }
     fun setTimeoutSeconds(text: String) { state = state.copy(timeoutSeconds = text) }
@@ -121,6 +131,20 @@ object AppState {
     fun setMinSuccessRate(text: String) { state = state.copy(minSuccessRate = text) }
     fun setBatchSize(text: String) { state = state.copy(batchSize = text) }
     fun setRefresh(value: Boolean) { state = state.copy(refresh = value) }
+
+    // showTab switches between the two main tabs (Home and Servers).
+    fun showTab(screen: Screen) {
+        if (screen != Screen.HOME && screen != Screen.SERVERS) return
+        if (state.screen == screen) return
+        state = state.copy(screen = screen, notice = null)
+    }
+
+    // selectNode remembers the server the user picked on the Servers tab so
+    // the Home screen connects to it; null selects the fastest node.
+    fun selectNode(rawLink: String) {
+        state = state.copy(selectedLink = rawLink)
+        savePrefs()
+    }
 
     fun toggleType(type: String) {
         val selected = state.selectedTypes
@@ -132,6 +156,42 @@ object AppState {
     }
 
     fun clearTypes() { state = state.copy(selectedTypes = emptySet()) }
+
+    // openWizard opens the test flow (sources -> types -> running). The
+    // previous healthy servers stay in the list until a new test actually runs.
+    fun openWizard() {
+        val current = state.screen
+        if (current == Screen.HOME || current == Screen.SERVERS) wizardReturn = current
+        pollJob?.cancel()
+        pollJob = null
+        session?.close()
+        session = null
+        state = state.copy(
+            screen = Screen.SETUP,
+            preview = null,
+            selectedTypes = emptySet(),
+            notice = null,
+            busy = false,
+            cancelRequested = false,
+        )
+    }
+
+    // closeWizard leaves the wizard (Setup or Types) and returns to the tab the
+    // wizard was opened from.
+    fun closeWizard() {
+        if (state.screen != Screen.SETUP && state.screen != Screen.TYPES) return
+        pollJob?.cancel()
+        pollJob = null
+        session?.close()
+        session = null
+        state = state.copy(
+            screen = wizardReturn,
+            preview = null,
+            selectedTypes = emptySet(),
+            notice = null,
+            busy = false,
+        )
+    }
 
     fun backToSetup() {
         state = state.copy(screen = Screen.SETUP, preview = null, selectedTypes = emptySet(), notice = null)
@@ -207,7 +267,16 @@ object AppState {
             .putString("minSuccess", s.minSuccessRate)
             .putString("batchSize", s.batchSize)
             .putBoolean("refresh", s.refresh)
+            .putString("selectedLink", s.selectedLink)
             .apply()
+    }
+
+    // persistSession saves the healthy results and summary so the server list
+    // and quick connect survive an app restart.
+    private fun persistSession() {
+        val file = resultsFile ?: return
+        val s = state
+        JsonParsing.saveSession(file, s.results, s.progress)
     }
 
     // preview fetches the sources, counts the config types and moves to the
@@ -246,18 +315,18 @@ object AppState {
             state = s.copy(notice = appContext?.getString(R.string.select_type_required))
             return
         }
-        state = s.copy(
-            busy = true,
-            notice = null,
-            cancelRequested = false,
-            results = emptyList(),
-            progress = RunProgress(phase = "preparing"),
-        )
+        state = s.copy(busy = true, notice = null, cancelRequested = false)
         scope.launch {
             try {
                 val typesJson = JSONArray(s.selectedTypes.toList()).toString()
                 withContext(Dispatchers.IO) { current.start(typesJson) }
-                state = state.copy(busy = false, screen = Screen.RUNNING)
+                state = state.copy(
+                    busy = false,
+                    screen = Screen.RUNNING,
+                    cancelRequested = false,
+                    results = emptyList(),
+                    progress = RunProgress(phase = "preparing"),
+                )
                 startRunService()
                 pollResults(current)
             } catch (e: Exception) {
@@ -269,6 +338,7 @@ object AppState {
     private fun pollResults(current: Session) {
         pollJob?.cancel()
         pollJob = scope.launch {
+            var lastPersistedCount = -1
             while (isActive) {
                 val progress = try {
                     JsonParsing.parseProgress(withContext(Dispatchers.IO) { current.progress() })
@@ -286,8 +356,19 @@ object AppState {
                 state = state.copy(progress = progress, results = items)
                 if (terminal) {
                     stopRunService()
-                    state = state.copy(screen = Screen.RESULTS, busy = false)
+                    val selected = state.selectedLink?.takeIf { link -> items.any { it.rawLink == link } }
+                    state = state.copy(
+                        screen = Screen.SERVERS,
+                        busy = false,
+                        selectedLink = selected,
+                    )
+                    persistSession()
+                    savePrefs()
                     break
+                }
+                if (items.isNotEmpty() && items.size != lastPersistedCount) {
+                    lastPersistedCount = items.size
+                    persistSession()
                 }
                 delay(300)
             }
@@ -309,24 +390,6 @@ object AppState {
         session?.cancel()
     }
 
-    fun newRun() {
-        pollJob?.cancel()
-        pollJob = null
-        session?.close()
-        session = null
-        stopRunService()
-        state = state.copy(
-            screen = Screen.SETUP,
-            results = emptyList(),
-            progress = RunProgress(),
-            preview = null,
-            selectedTypes = emptySet(),
-            notice = null,
-            busy = false,
-            cancelRequested = false,
-        )
-    }
-
     private fun startRunService() {
         val context = appContext ?: return
         ContextCompat.startForegroundService(context, Intent(context, RunService::class.java))
@@ -337,10 +400,11 @@ object AppState {
         context.stopService(Intent(context, RunService::class.java))
     }
 
+    // The healthy links live in state (also restored after a restart), so
+    // copying and sharing do not depend on a live Go session.
     fun copyHealthyLinks(context: Context) {
-        val current = session ?: return
         scope.launch {
-            val text = withContext(Dispatchers.IO) { current.healthyLinks() }
+            val text = state.results.joinToString("\n") { it.rawLink }
             if (text.isBlank()) return@launch
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("v2pingo", text))
@@ -349,9 +413,8 @@ object AppState {
     }
 
     fun shareHealthyLinks(context: Context) {
-        val current = session ?: return
         scope.launch {
-            val text = withContext(Dispatchers.IO) { current.healthyLinks() }
+            val text = state.results.joinToString("\n") { it.rawLink }
             if (text.isBlank()) return@launch
             val file = try {
                 withContext(Dispatchers.IO) {

@@ -1,0 +1,10 @@
+IP Geolocation by DB-IP (https://db-ip.com)
+
+The country databases bundled in the Android APK (dbip-country-ipv4.mmdb and
+dbip-country-ipv6.mmdb) come from the DB-IP Lite database, redistributed by
+https://github.com/sapics/ip-location-db under the Creative Commons Attribution
+4.0 International License (CC BY 4.0):
+
+https://creativecommons.org/licenses/by/4.0/
+
+The app credits DB-IP in its test settings sheet and in the README.

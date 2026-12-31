@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -54,12 +53,16 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.v2pingo.app.HealthyResult
+import com.v2pingo.app.GeoCache
+import com.v2pingo.app.GeoInfo
 import com.v2pingo.app.R
+import java.util.Locale
 
 // RippleMark is the product's identity motif: a dot with three signal arcs.
 // The arcs open toward the reading direction, so the mark mirrors in RTL.
@@ -348,7 +351,7 @@ fun SecondaryButton(
 }
 
 // IconActionButton is a 48dp circular icon button for row-level actions such
-// as connecting a single healthy node.
+// as connecting or disconnecting a single healthy node.
 @Composable
 fun IconActionButton(
     iconRes: Int,
@@ -373,6 +376,36 @@ fun IconActionButton(
                 painter = painterResource(iconRes),
                 contentDescription = contentDescription,
                 modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+// SquareIconButton is the compact rounded action used beside primary buttons
+// (copy / share / settings).
+@Composable
+fun SquareIconButton(
+    iconRes: Int,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.primary,
+        modifier = modifier
+            .size(54.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = contentDescription, onClick = onClick),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = contentDescription,
+                modifier = Modifier.size(20.dp),
+                tint = if (enabled) MaterialTheme.colorScheme.primary else appColors.outlineStrong,
             )
         }
     }
@@ -414,68 +447,76 @@ fun StatTile(
     }
 }
 
-// ResultCard shows one healthy node: a latency badge first (the value users
-// sort by), then the protocol, the endpoint and the probe metrics behind the
-// verdict; an optional trailing slot carries the Connect action.
+// FlagBadge shows a country flag (or its two-letter code when the emoji is
+// unavailable) inside a soft rounded tile. The flag is isolated in an LTR run
+// so RTL text around it cannot reorder the regional indicator pair.
 @Composable
-fun ResultCard(item: HealthyResult, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
+fun FlagBadge(info: GeoInfo?, modifier: Modifier = Modifier, size: Dp = 40.dp) {
+    val shape = RoundedCornerShape(size * 0.3f)
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, appColors.hairline),
+        modifier = modifier.size(size),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.primary,
     ) {
+        Box(contentAlignment = Alignment.Center) {
+            when {
+                info != null && info.flag.isNotBlank() -> Text(
+                    info.flag,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = (size.value * 0.46f).sp,
+                        lineHeight = (size.value * 0.56f).sp,
+                        textDirection = TextDirection.Ltr,
+                    ),
+                    maxLines = 1,
+                )
+                info != null && info.hasCountry -> Text(
+                    info.countryCode,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        textDirection = TextDirection.Ltr,
+                    ),
+                    maxLines = 1,
+                )
+                else -> Icon(
+                    painter = painterResource(R.drawable.ic_globe),
+                    contentDescription = null,
+                    modifier = Modifier.size(size * 0.5f),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+// TagChip is the small pill used for protocol, latency and IP labels.
+@Composable
+fun TagChip(
+    text: String,
+    container: Color,
+    content: Color,
+    modifier: Modifier = Modifier,
+    leadingIconRes: Int? = null,
+    ltr: Boolean = false,
+) {
+    Surface(shape = RoundedCornerShape(8.dp), color = container, contentColor = content, modifier = modifier) {
         Row(
-            modifier = Modifier.padding(start = 12.dp, end = if (trailing != null) 8.dp else 12.dp, top = 10.dp, bottom = 10.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = appColors.successSoft,
-                contentColor = appColors.onSuccessSoft,
-            ) {
-                Box(
-                    modifier = Modifier.widthIn(min = 66.dp).padding(horizontal = 10.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "${item.latencyMs} ms",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                    )
-                }
+            if (leadingIconRes != null) {
+                Icon(painterResource(leadingIconRes), contentDescription = null, modifier = Modifier.size(12.dp))
+                Spacer(Modifier.width(3.dp))
             }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    item.protocol.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.4.sp,
-                    maxLines = 1,
-                )
-                Text(
-                    item.endpoint,
-                    style = MaterialTheme.typography.bodyMedium,
+            Text(
+                text,
+                style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "p95 ${item.p95Ms} ms · jitter ${item.jitterMs} ms · ${item.successes}/${item.attempts} · HTTP ${item.statusCode}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (trailing != null) {
-                Spacer(Modifier.width(8.dp))
-                trailing()
-            }
+                    textDirection = if (ltr) TextDirection.Ltr else TextDirection.Unspecified,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -495,9 +536,47 @@ fun appTextFieldColors() = OutlinedTextFieldDefaults.colors(
     unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
 )
 
-fun formatElapsed(ms: Long): String {
-    val totalSeconds = (ms / 1000).coerceAtLeast(0)
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return if (minutes > 0) "%d:%02d".format(minutes, seconds) else "%ds".format(seconds)
+// locationText joins the localized country name with the online city (when
+// available): "Germany · Frankfurt am Main".
+fun locationText(info: GeoInfo?): String {
+    if (info == null) return ""
+    val parts = mutableListOf<String>()
+    val country = GeoCache.countryName(info.countryCode)
+    if (country.isNotBlank()) parts += country
+    if (info.city.isNotBlank()) parts += info.city
+    if (parts.isEmpty() && info.region.isNotBlank()) parts += info.region
+    return parts.joinToString(" · ")
 }
+
+fun formatElapsed(ms: Long): String = formatElapsedSeconds(ms / 1000)
+
+fun formatElapsedSeconds(totalSeconds: Long): String {
+    val seconds = totalSeconds.coerceAtLeast(0)
+    val hours = seconds / 3600
+    val minutes = (seconds % 3600) / 60
+    val secs = seconds % 60
+    return if (hours > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, secs)
+    } else {
+        String.format(Locale.US, "%02d:%02d", minutes, secs)
+    }
+}
+
+fun formatBytes(bytes: Long): String {
+    if (bytes < 1024) return String.format(Locale.US, "%d B", bytes.coerceAtLeast(0))
+    val units = arrayOf("KB", "MB", "GB", "TB")
+    var value = bytes.toDouble() / 1024.0
+    var index = 0
+    while (value >= 1024.0 && index < units.lastIndex) {
+        value /= 1024.0
+        index++
+    }
+    val pattern = when {
+        value >= 100 -> "%.0f %s"
+        value >= 10 -> "%.1f %s"
+        else -> "%.2f %s"
+    }
+    return String.format(Locale.US, pattern, value, units[index])
+}
+
+fun formatSpeed(bytesPerSecond: Long): String = formatBytes(bytesPerSecond) + "/s"
