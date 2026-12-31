@@ -49,6 +49,9 @@ const (
 	DefaultAttempts = 3
 	// MaxAttempts bounds the probe count per configuration.
 	MaxAttempts = 10
+	// MaxConcurrency is the documented upper bound (and the default) for the
+	// number of configs tested at the same time.
+	MaxConcurrency = 200
 	// DefaultMinSuccessRate is the minimum share of HTTP 2xx probes required
 	// for a node to count as healthy (and therefore be saved). With the default
 	// three probes, 0.5 requires a majority (2/3) so one dropped probe on a
