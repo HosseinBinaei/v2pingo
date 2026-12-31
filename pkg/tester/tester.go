@@ -15,8 +15,22 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box"
-	"github.com/sagernet/sing-box/include"
+	"github.com/sagernet/sing-box/adapter/certificate"
+	"github.com/sagernet/sing-box/adapter/endpoint"
+	"github.com/sagernet/sing-box/adapter/inbound"
+	"github.com/sagernet/sing-box/adapter/outbound"
+	"github.com/sagernet/sing-box/adapter/service"
+	"github.com/sagernet/sing-box/dns"
+	"github.com/sagernet/sing-box/dns/transport/local"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing-box/protocol/direct"
+	"github.com/sagernet/sing-box/protocol/hysteria2"
+	"github.com/sagernet/sing-box/protocol/shadowsocks"
+	"github.com/sagernet/sing-box/protocol/socks"
+	"github.com/sagernet/sing-box/protocol/trojan"
+	"github.com/sagernet/sing-box/protocol/vless"
+	"github.com/sagernet/sing-box/protocol/vmess"
+	"github.com/sagernet/sing-box/protocol/wireguard"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 
@@ -112,15 +126,35 @@ func (o TestOptions) normalized() TestOptions {
 	return o
 }
 
+// CreateBoxContext registers only the sing-box components v2pingo needs: the
+// seven supported outbounds/endpoint and the local DNS transport required by
+// the router. Unlike include.Context it leaves out TUN, ACME, Tailscale,
+// OpenVPN and the other services, which keeps the binary (and the mobile
+// library built from this package) much smaller.
 func CreateBoxContext(ctx context.Context) context.Context {
+	outboundRegistry := outbound.NewRegistry()
+	direct.RegisterOutbound(outboundRegistry)
+	socks.RegisterOutbound(outboundRegistry)
+	shadowsocks.RegisterOutbound(outboundRegistry)
+	vmess.RegisterOutbound(outboundRegistry)
+	trojan.RegisterOutbound(outboundRegistry)
+	vless.RegisterOutbound(outboundRegistry)
+	hysteria2.RegisterOutbound(outboundRegistry)
+
+	endpointRegistry := endpoint.NewRegistry()
+	wireguard.RegisterEndpoint(endpointRegistry)
+
+	dnsRegistry := dns.NewTransportRegistry()
+	local.RegisterTransport(dnsRegistry)
+
 	return box.Context(
 		ctx,
-		include.InboundRegistry(),
-		include.OutboundRegistry(),
-		include.EndpointRegistry(),
-		include.DNSTransportRegistry(),
-		include.ServiceRegistry(),
-		include.CertificateProviderRegistry(),
+		inbound.NewRegistry(),
+		outboundRegistry,
+		endpointRegistry,
+		dnsRegistry,
+		service.NewRegistry(),
+		certificate.NewRegistry(),
 	)
 }
 

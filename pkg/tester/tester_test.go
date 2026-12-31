@@ -17,6 +17,7 @@ import (
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json/badoption"
 
+	"v2pingo/pkg/parser"
 	"v2pingo/pkg/types"
 )
 
@@ -25,6 +26,35 @@ func TestCreateBoxContext(t *testing.T) {
 	boxCtx := CreateBoxContext(ctx)
 	if boxCtx == nil {
 		t.Fatal("expected non-nil context")
+	}
+}
+
+// The trimmed box context registers only the sing-box components v2pingo
+// uses; every supported protocol must still build a box and resolve its
+// dialer through that registry.
+func TestCreateBoxContextRegistersSupportedProtocols(t *testing.T) {
+	vmessJSON := base64.StdEncoding.EncodeToString([]byte(`{"v":"2","add":"127.0.0.1","port":443,"id":"11111111-2222-3333-4444-555555555555","net":"tcp"}`))
+	ssUser := base64.StdEncoding.EncodeToString([]byte("aes-256-gcm:secret"))
+	links := []string{
+		"vless://11111111-2222-3333-4444-555555555555@127.0.0.1:443?security=tls#vless",
+		"vmess://" + vmessJSON,
+		"trojan://secret@127.0.0.1:443?security=tls#trojan",
+		"ss://" + ssUser + "@127.0.0.1:8388#ss",
+		"socks5://127.0.0.1:1080#socks",
+		"hysteria2://secret@127.0.0.1:443?sni=example.com#hy2",
+		"wireguard://" + randomWireGuardKey(t) + "@127.0.0.1:51820?publickey=" + randomWireGuardKey(t) + "&address=10.0.0.2/32#wg",
+	}
+	for _, raw := range links {
+		cfg, err := parser.ParseAndConvert(raw, 1)
+		if err != nil {
+			t.Fatalf("ParseAndConvert(%q): %v", raw, err)
+		}
+		_, cleanup, err := newProxyHTTPClient(context.Background(), *cfg, time.Second)
+		if err != nil {
+			t.Errorf("protocol %s: building the box failed: %v", cfg.Protocol, err)
+			continue
+		}
+		cleanup()
 	}
 }
 
