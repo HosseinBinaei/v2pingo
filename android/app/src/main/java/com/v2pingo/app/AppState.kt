@@ -30,8 +30,8 @@ data class UiState(
     val screen: Screen = Screen.HOME,
     val busy: Boolean = false,
     val sourcesText: String = "",
-    val targetUrl: String = "https://cloudflare.com",
-    val concurrency: String = "32",
+    val targetUrl: String = "https://cp.cloudflare.com/generate_204",
+    val concurrency: String = "16",
     val timeoutSeconds: String = "30",
     val attempts: String = "3",
     val minSuccessRate: String = "0.5",
@@ -52,6 +52,9 @@ data class UiState(
 object AppState {
     private const val PREFS = "v2pingo"
     private const val DEFAULT_SUBS_ASSET = "sub-input.txt"
+    private const val DEFAULT_TARGET = "https://cp.cloudflare.com/generate_204"
+    private const val DEFAULT_CONCURRENCY = "16"
+    private const val PREFS_DEFAULTS_VERSION = 1
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: Session? = null
@@ -76,6 +79,21 @@ object AppState {
         defaultSources = loadDefaultSources(app)
         resultsFile = File(app.filesDir, "last_session.json")
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        var savedTarget = prefs.getString("target", DEFAULT_TARGET) ?: DEFAULT_TARGET
+        var savedConcurrency = prefs.getString("concurrency", DEFAULT_CONCURRENCY) ?: DEFAULT_CONCURRENCY
+        if (prefs.getInt("defaultsVersion", 0) < PREFS_DEFAULTS_VERSION) {
+            // 1.3.1: the old default target (cloudflare.com) answered with a
+            // redirect to a heavy homepage, which inflated every latency, and
+            // 32 concurrent sing-box instances starved phone CPUs. Upgrade the
+            // old defaults unless the user picked their own values.
+            if (savedTarget == "https://cloudflare.com") savedTarget = DEFAULT_TARGET
+            if (savedConcurrency == "32") savedConcurrency = DEFAULT_CONCURRENCY
+            prefs.edit()
+                .putString("target", savedTarget)
+                .putString("concurrency", savedConcurrency)
+                .putInt("defaultsVersion", PREFS_DEFAULTS_VERSION)
+                .apply()
+        }
         val saved = resultsFile?.let { JsonParsing.loadSession(it) }
         GeoCache.start(app)
         state = state.copy(
@@ -83,8 +101,8 @@ object AppState {
             // defaults with the "Default configs" button or types/pastes their
             // own sources, which are restored here on later launches.
             sourcesText = prefs.getString("sources", "") ?: "",
-            targetUrl = prefs.getString("target", "https://cloudflare.com") ?: "https://cloudflare.com",
-            concurrency = prefs.getString("concurrency", "32") ?: "32",
+            targetUrl = savedTarget,
+            concurrency = savedConcurrency,
             timeoutSeconds = prefs.getString("timeout", "30") ?: "30",
             attempts = prefs.getString("attempts", "3") ?: "3",
             minSuccessRate = prefs.getString("minSuccess", "0.5") ?: "0.5",
