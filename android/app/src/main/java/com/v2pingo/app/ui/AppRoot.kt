@@ -1,9 +1,11 @@
 package com.v2pingo.app.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.VpnService
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -88,9 +90,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.v2pingo.app.AppState
+import com.v2pingo.app.HealthyResult
 import com.v2pingo.app.PreviewType
 import com.v2pingo.app.R
 import com.v2pingo.app.Screen
+import com.v2pingo.app.TunnelController
+import com.v2pingo.app.TunnelStatus
 import com.v2pingo.app.UiState
 
 @Composable
@@ -266,7 +271,9 @@ private fun SetupScreen(state: UiState) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(12.dp))
+            TunnelBanner()
+            Spacer(Modifier.height(10.dp))
 
             Surface(
                 shape = MaterialTheme.shapes.extraLarge,
@@ -874,6 +881,27 @@ private fun ResultsScreen(state: UiState) {
     val progress = state.progress
     val sorted = remember(state.results) { state.results.sortedBy { it.latencyMs } }
 
+    // Connecting shows the system VPN consent dialog once; after approval the
+    // same node is dialed through TunnelService's VpnService.
+    var pendingConnect by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val vpnConsentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val pending = pendingConnect
+        pendingConnect = null
+        if (result.resultCode == Activity.RESULT_OK && pending != null) {
+            TunnelController.connect(context, pending.first, pending.second)
+        }
+    }
+    val requestConnect: (HealthyResult) -> Unit = { node ->
+        val label = node.protocol.uppercase() + " · " + node.endpoint
+        val consent = VpnService.prepare(context)
+        if (consent != null) {
+            pendingConnect = node.rawLink to label
+            vpnConsentLauncher.launch(consent)
+        } else {
+            TunnelController.connect(context, node.rawLink, label)
+        }
+    }
+
     AppScaffold(
         bottomBar = {
             BottomBar {
@@ -893,6 +921,7 @@ private fun ResultsScreen(state: UiState) {
                 onBack = AppState::newRun,
             )
             Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+                TunnelBanner()
                 when (progress.phase) {
                     "canceled" -> NoticeCard(
                         stringResource(R.string.run_canceled_note),
@@ -936,8 +965,16 @@ private fun ResultsScreen(state: UiState) {
                 }
                 if (sorted.isNotEmpty()) {
                     Spacer(Modifier.height(16.dp))
+                    PrimaryButton(
+                        text = stringResource(R.string.tunnel_connect_best),
+                        onClick = { requestConnect(sorted.first()) },
+                        modifier = Modifier.fillMaxWidth(),
+                        iconRes = R.drawable.ic_power,
+                        enabled = !TunnelController.isActive,
+                    )
+                    Spacer(Modifier.height(8.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PrimaryButton(
+                        SecondaryButton(
                             text = stringResource(R.string.copy_links),
                             onClick = { AppState.copyHealthyLinks(context) },
                             modifier = Modifier.weight(1.25f),
@@ -962,7 +999,14 @@ private fun ResultsScreen(state: UiState) {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 8.dp),
                     ) {
-                        items(sorted, key = { it.index }) { item -> ResultCard(item) }
+                        items(sorted, key = { it.index }) { item ->
+                            ResultCard(item, Modifier.animateItem(), trailing = {
+                                ConnectChip(
+                                    onClick = { requestConnect(item) },
+                                    enabled = !TunnelController.isActive,
+                                )
+                            })
+                        }
                     }
                 } else {
                     Column(
@@ -988,6 +1032,112 @@ private fun ResultsScreen(state: UiState) {
                     }
                 }
             }
+        }
+    }
+}
+
+// TunnelBanner shows the VPN tunnel state wherever the user can act on it
+// (setup and results). It renders nothing while disconnected.
+@Composable
+private fun TunnelBanner() {
+    val status = TunnelController.status
+    val context = LocalContext.current
+    when (status) {
+        TunnelStatus.Disconnected -> Unit
+        is TunnelStatus.Connecting -> NoticeCard(
+            stringResource(R.string.tunnel_connecting_to, status.label),
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.onPrimaryContainer,
+            Modifier.padding(top = 4.dp, bottom = 10.dp),
+        )
+        is TunnelStatus.Connected -> Surface(
+            shape = MaterialTheme.shapes.medium,
+            color = appColors.successSoft,
+            contentColor = appColors.onSuccessSoft,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RippleMark(Modifier.size(28.dp), color = appColors.success)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.tunnel_connected), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        status.label,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                TextButton(
+                    onClick = { TunnelController.disconnect(context) },
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.tunnel_disconnect),
+                        color = appColors.onSuccessSoft,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+        is TunnelStatus.Failed -> Surface(
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(R.drawable.ic_warning), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(R.string.tunnel_failed, status.message),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { TunnelController.dismissFailure() },
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.tunnel_dismiss),
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ConnectChip is the per-node Connect action on each healthy result row.
+@Composable
+private fun ConnectChip(onClick: () -> Unit, enabled: Boolean) {
+    val shape = RoundedCornerShape(14.dp)
+    Surface(
+        shape = shape,
+        color = if (enabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = if (enabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .height(48.dp)
+            .clip(shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.tunnel_connect),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
         }
     }
 }

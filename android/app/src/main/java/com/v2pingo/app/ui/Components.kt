@@ -328,7 +328,7 @@ fun StatTile(
 // ResultCard shows one healthy node: latency badge first (the value users sort
 // by), then the protocol, endpoint and the probe metrics behind the verdict.
 @Composable
-fun ResultCard(item: HealthyResult, modifier: Modifier = Modifier) {
+fun ResultCard(item: HealthyResult, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -380,6 +380,10 @@ fun ResultCard(item: HealthyResult, modifier: Modifier = Modifier) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            if (trailing != null) {
+                Spacer(Modifier.width(8.dp))
+                trailing()
             }
         }
     }

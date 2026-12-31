@@ -78,6 +78,17 @@
     <string name="new_run">تست جدید</string>
     <string name="copied_links">لینک‌های سالم کپی شد</string>
 
+    <string name="tunnel_connect">اتصال</string>
+    <string name="tunnel_connect_best">اتصال به بهترین نود</string>
+    <string name="tunnel_connecting">در حال اتصال…</string>
+    <string name="tunnel_connected">متصل شد</string>
+    <string name="tunnel_connecting_to">در حال اتصال به %1$s…</string>
+    <string name="tunnel_failed">خطای اتصال: %1$s</string>
+    <string name="tunnel_dismiss">بستن</string>
+    <string name="tunnel_disconnect">قطع اتصال</string>
+    <string name="tunnel_notification_title">تونل v2pingo</string>
+    <string name="tunnel_channel_name">تونل VPN</string>
+
     <string name="cancel">لغو</string>
     <string name="notification_channel_name">اجرای تست</string>
     <string name="notification_title">تست v2pingo در حال اجراست</string>

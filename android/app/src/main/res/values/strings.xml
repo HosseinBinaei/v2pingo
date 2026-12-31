@@ -79,6 +79,17 @@
     <string name="new_run">New test</string>
     <string name="copied_links">Healthy links copied</string>
 
+    <string name="tunnel_connect">Connect</string>
+    <string name="tunnel_connect_best">Connect to best node</string>
+    <string name="tunnel_connecting">Connecting…</string>
+    <string name="tunnel_connected">Connected</string>
+    <string name="tunnel_connecting_to">Connecting to %1$s…</string>
+    <string name="tunnel_failed">VPN failed: %1$s</string>
+    <string name="tunnel_dismiss">Dismiss</string>
+    <string name="tunnel_disconnect">Disconnect</string>
+    <string name="tunnel_notification_title">v2pingo VPN</string>
+    <string name="tunnel_channel_name">VPN tunnel</string>
+
     <string name="cancel">Cancel</string>
     <string name="notification_channel_name">Test run</string>
     <string name="notification_title">v2pingo test running</string>

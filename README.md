@@ -694,8 +694,16 @@ arm64 Android 7.0+ phone.
 
 Signing: when the repository has the `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and
 `KEY_PASSWORD` secrets, the release APK is signed with that keystore so new builds install over
-old ones; without them the build falls back to the debug key. The MVP runs health tests only and
-builds `arm64-v8a` only.
+old ones; without them the build falls back to the debug key. The APK currently builds
+`arm64-v8a` only.
+
+Connecting: the results screen can also route the phone through a healthy node. The app starts a
+`VpnService` TUN and runs the same sing-box core in VPN mode (the `mobile` facade adds a `Tunnel`
+API plus a small platform bridge for `OpenTun`, socket protection and default-network updates).
+Client DNS is resolved over the proxy, private networks stay direct and the app's own traffic is
+excluded from the tunnel. Android shows its VPN consent dialog on first use; the ongoing
+notification and the in-app banner offer Disconnect. Split tunnelling, kill switch and automatic
+reconnect are not part of this first version.
 
 ---
 
