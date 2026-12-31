@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.v2pingo.app.CrashLog
 import com.v2pingo.app.ExitInfo
 import com.v2pingo.app.GeoInfo
 import com.v2pingo.app.HealthyResult
@@ -77,6 +78,7 @@ fun HomeScreen(
     selected: HealthyResult?,
     onOpenServers: () -> Unit,
     onOpenWizard: () -> Unit,
+    onAddConfig: () -> Unit,
     onConnect: (HealthyResult) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -105,6 +107,23 @@ fun HomeScreen(
     ) {
         Spacer(Modifier.height(10.dp))
         HomeHeader(connected = isConnected, connecting = isConnecting)
+        CrashLog.lastCrash?.let { crash ->
+            Spacer(Modifier.height(8.dp))
+            NoticeCard(
+                text = stringResource(R.string.crash_notice, crash.lineSequence().drop(1).firstOrNull()?.take(140).orEmpty()),
+                container = MaterialTheme.colorScheme.errorContainer,
+                content = MaterialTheme.colorScheme.onErrorContainer,
+                action = {
+                    TextButton(onClick = { CrashLog.dismiss() }, modifier = Modifier.height(48.dp)) {
+                        Text(
+                            stringResource(R.string.tunnel_dismiss),
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                },
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             PowerOrb(status = status, onClick = onOrbClick)
@@ -182,6 +201,13 @@ fun HomeScreen(
             StatsCard(stats)
             Spacer(Modifier.height(12.dp))
             ExitIpCard(exit = exit, onRetry = { TunnelController.refreshExit(context) })
+            Spacer(Modifier.height(12.dp))
+            SecondaryButton(
+                text = stringResource(R.string.add_new_config),
+                onClick = onAddConfig,
+                modifier = Modifier.fillMaxWidth(),
+                iconRes = R.drawable.ic_add,
+            )
             Spacer(Modifier.height(12.dp))
         }
 

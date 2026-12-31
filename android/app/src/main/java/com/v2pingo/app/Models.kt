@@ -208,8 +208,16 @@ object JsonParsing {
                 .put("elapsedMs", progress.elapsedMs)
                 .put("error", progress.error))
         try {
-            file.parentFile?.mkdirs()
-            file.writeText(json.toString())
+            val dir = file.parentFile
+            dir?.mkdirs()
+            // Write to a sibling temp file and rename so a process killed
+            // mid-write never leaves a truncated session file behind.
+            val tmp = File(dir, file.name + ".tmp")
+            tmp.writeText(json.toString())
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
         } catch (e: Exception) {
             // Persistence is best-effort; a failed write only loses the cache.
         }

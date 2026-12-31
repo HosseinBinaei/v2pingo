@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.CoroutineScope
@@ -46,21 +47,32 @@ class RunService : Service() {
             AppState.cancel()
             return START_NOT_STICKY
         }
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-        } else {
-            0
+        try {
+            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            } else {
+                0
+            }
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(getString(R.string.phase_preparing)), type)
+        } catch (e: Throwable) {
+            // Some OEM builds can refuse the foreground-service start; the run
+            // itself lives in AppState, so stop this helper quietly instead of
+            // taking the whole app down.
+            Log.w(TAG, "could not start the progress notification", e)
+            stopSelf()
+            return START_NOT_STICKY
         }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(getString(R.string.phase_preparing)), type)
         scope.launch {
             while (isActive) {
                 val progress = AppState.state.progress
                 val text = getString(R.string.notification_progress, progress.tested, progress.total, progress.healthy)
-                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(text))
+                runCatching {
+                    getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(text))
+                }
                 if (AppState.state.screen != Screen.RUNNING) break
                 delay(1000)
             }
-            ServiceCompat.stopForeground(this@RunService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            runCatching { ServiceCompat.stopForeground(this@RunService, ServiceCompat.STOP_FOREGROUND_REMOVE) }
             stopSelf()
         }
         return START_NOT_STICKY
@@ -96,6 +108,7 @@ class RunService : Service() {
     }
 
     companion object {
+        private const val TAG = "v2pingoRun"
         const val ACTION_CANCEL = "com.v2pingo.app.action.CANCEL"
         private const val CHANNEL_ID = "run"
         private const val NOTIFICATION_ID = 1

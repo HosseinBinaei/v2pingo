@@ -45,6 +45,7 @@ fun ServersScreen(
     selected: HealthyResult?,
     onOpenWizard: () -> Unit,
     onOpenSettings: () -> Unit,
+    onAddConfig: () -> Unit,
     onConnect: (HealthyResult) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -174,6 +175,11 @@ fun ServersScreen(
                     onClick = onOpenWizard,
                     modifier = Modifier.weight(1f),
                     iconRes = R.drawable.ic_refresh,
+                )
+                SquareIconButton(
+                    iconRes = R.drawable.ic_add,
+                    contentDescription = stringResource(R.string.add_new_config),
+                    onClick = onAddConfig,
                 )
                 SquareIconButton(
                     iconRes = R.drawable.ic_copy,

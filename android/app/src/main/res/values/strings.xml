@@ -61,15 +61,31 @@
     <string name="tunnel_notification_title">v2pingo VPN</string>
     <string name="tunnel_channel_name">VPN tunnel</string>
 
-    <string name="hero_title">Find the nodes that actually work.</string>
-    <string name="hero_body">Load the bundled configs or paste your own subscriptions, then keep the healthy nodes with their latency and stability.</string>
+    <string name="scan_title">Scan servers</string>
+    <string name="scan_loading">Loading sources…</string>
+    <string name="scan_loading_hint">Default sources load automatically</string>
+    <string name="scan_links_found">%1$d links found in the sources</string>
+    <string name="scan_types_title">Config types</string>
+    <string name="scan_starting">Starting scan…</string>
+    <string name="refresh_sources">Refresh sources</string>
+    <string name="scan_retry">Try again</string>
+    <string name="add_new_config">Add new config</string>
+    <string name="add_new_config_short">Add</string>
+    <string name="my_sources_title">My sources</string>
+    <string name="my_sources_empty">No personal links added yet</string>
+    <string name="my_sources_count">%1$d personal links</string>
+    <string name="my_sources_edit">Edit</string>
+    <string name="default_off_hint">Default sources are off; only your own links are scanned.</string>
+    <string name="add_config_title">Add new config</string>
+    <string name="add_config_body">Enter subscription URLs or config links, one per line. They are added to the default sources.</string>
+    <string name="add_config_placeholder" translatable="false">https://example.com/sub.txt\nvless://...\nsocks5://1.2.3.4:1080</string>
+    <string name="add_config_save">Save and scan</string>
+    <string name="clear_button">Clear</string>
+    <string name="include_defaults_label">Default sources</string>
+    <string name="include_defaults_hint">The app's bundled sources are fetched automatically</string>
+    <string name="crash_notice">The last run stopped with an error: %1$s</string>
 
-    <string name="sources_title">Sources</string>
-    <string name="sources_placeholder" translatable="false">https://example.com/sub.txt\nvless://...\nsocks5://1.2.3.4:1080</string>
     <string name="paste_button">Paste</string>
-    <string name="default_configs">Default configs</string>
-    <string name="sources_hint">One URL or share link per line</string>
-    <string name="sources_count">%1$d lines</string>
 
     <string name="advanced_settings">Test settings</string>
     <string name="settings_title">Test settings</string>
@@ -80,20 +96,12 @@
     <string name="attempts_label">Probes</string>
     <string name="min_success_label">Min success</string>
     <string name="batch_size_label">Batch size</string>
-    <string name="refresh_label">Refresh subscriptions</string>
-    <string name="refresh_hint">Download the sources again instead of using the cache.</string>
-    <string name="preview_button">Fetch and choose types</string>
-    <string name="preview_loading">Fetching sources…</string>
-    <string name="privacy_note">Results stay on this phone. Nothing is uploaded to paste services.</string>
     <string name="geo_attribution">GeoIP data by DB-IP (db-ip.com), CC BY 4.0</string>
 
-    <string name="types_screen_title">Choose config types</string>
     <string name="types_found_suffix">links found in your sources</string>
-    <string name="select_hint">Pick the types you want to test.</string>
     <string name="warnings_prefix">Warning: %1$s</string>
     <string name="no_types_found">No supported config was found.</string>
     <string name="empty_types_body">Edit the sources or try another subscription.</string>
-    <string name="edit_sources">Back to edit sources</string>
     <string name="select_all">All</string>
     <string name="select_none">None</string>
     <string name="type_count">%1$d links</string>

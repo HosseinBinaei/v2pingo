@@ -61,14 +61,30 @@
     <string name="tunnel_notification_title">VPN v2pingo</string>
     <string name="tunnel_channel_name">تونل VPN</string>
 
-    <string name="hero_title">نودهایی که واقعاً کار می‌کنند را پیدا کن.</string>
-    <string name="hero_body">کانفیگ‌های پیش‌فرض را لود کن یا اشتراک‌های خودت را بچسبان؛ بعد نودهای سالم را با تأخیر و پایداری‌شان بردار.</string>
+    <string name="scan_title">اسکن سرورها</string>
+    <string name="scan_loading">در حال بارگذاری منابع…</string>
+    <string name="scan_loading_hint">منابع پیش‌فرض به‌صورت خودکار بارگذاری می‌شوند</string>
+    <string name="scan_links_found">%1$d لینک در منابع پیدا شد</string>
+    <string name="scan_types_title">نوع کانفیگ‌ها</string>
+    <string name="scan_starting">در حال شروع اسکن…</string>
+    <string name="refresh_sources">بروزرسانی منابع</string>
+    <string name="scan_retry">تلاش دوباره</string>
+    <string name="add_new_config">افزودن کانفیگ جدید</string>
+    <string name="add_new_config_short">افزودن</string>
+    <string name="my_sources_title">منابع شخصی</string>
+    <string name="my_sources_empty">هنوز لینک شخصی اضافه نکرده‌ای</string>
+    <string name="my_sources_count">%1$d لینک شخصی</string>
+    <string name="my_sources_edit">ویرایش</string>
+    <string name="default_off_hint">منابع پیش‌فرض خاموش است؛ فقط لینک‌های شخصی اسکن می‌شوند.</string>
+    <string name="add_config_title">افزودن کانفیگ جدید</string>
+    <string name="add_config_body">لینک سابسکریپشن یا کانفیگ‌ها را وارد کن؛ هر خط یک لینک. این موارد به منابع پیش‌فرض اضافه می‌شوند.</string>
+    <string name="add_config_save">ذخیره و اسکن</string>
+    <string name="clear_button">پاک‌کردن</string>
+    <string name="include_defaults_label">منابع پیش‌فرض</string>
+    <string name="include_defaults_hint">منابع داخلی اپ به‌صورت خودکار بررسی می‌شوند</string>
+    <string name="crash_notice">اجرای قبلی با خطا متوقف شد: %1$s</string>
 
-    <string name="sources_title">منابع</string>
     <string name="paste_button">چسباندن</string>
-    <string name="default_configs">کانفیگ‌های پیش‌فرض</string>
-    <string name="sources_hint">هر خط یک آدرس یا لینک</string>
-    <string name="sources_count">%1$d خط</string>
 
     <string name="advanced_settings">تنظیمات تست</string>
     <string name="settings_title">تنظیمات تست</string>
@@ -79,20 +95,12 @@
     <string name="attempts_label">تعداد پروپ</string>
     <string name="min_success_label">حداقل موفقیت</string>
     <string name="batch_size_label">اندازهٔ بچ</string>
-    <string name="refresh_label">دریافت دوبارهٔ اشتراک‌ها</string>
-    <string name="refresh_hint">منابع از اینترنت دانلود شوند و کش نادیده گرفته شود.</string>
-    <string name="preview_button">دریافت و انتخاب نوع</string>
-    <string name="preview_loading">در حال دریافت منابع…</string>
-    <string name="privacy_note">نتایج فقط روی همین گوشی می‌مانند؛ چیزی به سرویس‌های paste ارسال نمی‌شود.</string>
     <string name="geo_attribution">دادهٔ موقعیت جغرافیایی از DB-IP (db-ip.com) با مجوز CC BY 4.0</string>
 
-    <string name="types_screen_title">انتخاب نوع کانفیگ</string>
     <string name="types_found_suffix">لینک در منابع پیدا شد</string>
-    <string name="select_hint">نوع کانفیگ‌هایی که می‌خواهی تست شوند را انتخاب کن.</string>
     <string name="warnings_prefix">هشدار: %1$s</string>
     <string name="no_types_found">هیچ کانفیگ پشتیبانی‌شده‌ای پیدا نشد.</string>
     <string name="empty_types_body">منابع را ویرایش کن یا اشتراک دیگری را امتحان کن.</string>
-    <string name="edit_sources">بازگشت و ویرایش منابع</string>
     <string name="select_all">همه</string>
     <string name="select_none">هیچ‌کدام</string>
     <string name="type_count">%1$d لینک</string>

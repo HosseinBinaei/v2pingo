@@ -684,15 +684,18 @@ Force non-interactive CLI mode (CI, scripts, piping) with:
 
 ## Android app
 
-The `android/` folder holds a Kotlin/Compose app that wraps the same Go core. It fetches the
-sources, lets you pick the config types, tests the nodes and turns the healthy ones into a
-server list for one-tap connection. The interface is a light, RTL-aware design localized in
-Persian and English. The sources field starts empty: the "Default configs" button fills it with
-the repository's [`sub-input.txt`](sub-input.txt) list, synced into the APK at build time, while
-users with their own subscriptions or share links can paste or type them directly. The Go core is
-exposed to the app through the gomobile-bindable `mobile/` package, which returns JSON snapshots
-that the app polls. Healthy results and the selected server are kept on the device, so the
-server list and quick connect survive an app restart.
+The `android/` folder holds a Kotlin/Compose app that wraps the same Go core. The bundled default
+sources from the repository's [`sub-input.txt`](sub-input.txt) (synced into the APK at build time)
+are loaded automatically in the background and are never shown in the UI: the scan screen lists
+the config types with their link counts, and the user picks protocols and starts scanning. Users
+can add their own subscription URLs or config links at any time (from the scan screen, the Servers
+tab, or the "Add new config" button on the Home screen while connected); their links are merged
+with the defaults unless the "Default sources" switch is turned off. The Go core is exposed to the
+app through the gomobile-bindable `mobile/` package, which returns JSON snapshots that the app
+polls. Healthy results and the selected server are kept on the device, so the server list and
+quick connect survive an app restart. One malformed node from a public subscription cannot take
+the app down: panics while testing a config become a failed result, and result snapshots are
+written off the main thread.
 
 The app has two tabs. **Home** is the VPN dashboard: a large connect control, the selected
 server card, and while connected the live upload/download speed and totals (from sing-box's

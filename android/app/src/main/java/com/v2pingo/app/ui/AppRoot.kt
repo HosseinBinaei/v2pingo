@@ -84,16 +84,14 @@ fun AppRoot() {
         }
     }
 
-    BackHandler(enabled = state.screen == Screen.TYPES) { AppState.backToSetup() }
-    BackHandler(enabled = state.screen == Screen.SETUP) { AppState.closeWizard() }
+    BackHandler(enabled = state.screen == Screen.SCAN) { AppState.closeScanner() }
     BackHandler(enabled = state.screen == Screen.SERVERS) { AppState.showTab(Screen.HOME) }
 
-    // The wizard (setup -> types -> running) is a full-screen flow over the
-    // two tabs; moving between them slides as a unit, following the step order.
+    // The scan flow (auto-fetch -> type picker -> running) is a full-screen
+    // flow over the two tabs; moving between them slides as a unit.
     val mode = when (state.screen) {
-        Screen.SETUP -> 1
-        Screen.TYPES -> 2
-        Screen.RUNNING -> 3
+        Screen.SCAN -> 1
+        Screen.RUNNING -> 2
         else -> 0
     }
     AnimatedContent(
@@ -111,8 +109,7 @@ fun AppRoot() {
     ) { targetMode ->
         when (targetMode) {
             0 -> MainShell()
-            1 -> SetupScreen(state, onBack = AppState::closeWizard)
-            2 -> TypesScreen(state)
+            1 -> ScanScreen(state)
             else -> RunningScreen(state)
         }
     }
@@ -127,7 +124,8 @@ private fun MainShell() {
     }
     val connect = rememberVpnConnector()
     var showSettings by rememberSaveable { mutableStateOf(false) }
-    // Keep the last tab while the wizard is open so the outgoing shell does
+    var showAddConfig by rememberSaveable { mutableStateOf(false) }
+    // Keep the last tab while the scan flow is open so the outgoing shell does
     // not flash the other tab during the transition.
     var lastTab by rememberSaveable { mutableStateOf(Screen.HOME) }
     val currentScreen = state.screen
@@ -161,8 +159,9 @@ private fun MainShell() {
                     state = state,
                     sorted = sorted,
                     selected = selected,
-                    onOpenWizard = AppState::openWizard,
+                    onOpenWizard = AppState::openScanner,
                     onOpenSettings = { showSettings = true },
+                    onAddConfig = { showAddConfig = true },
                     onConnect = connect,
                 )
                 else -> HomeScreen(
@@ -170,7 +169,8 @@ private fun MainShell() {
                     sorted = sorted,
                     selected = selected,
                     onOpenServers = { AppState.showTab(Screen.SERVERS) },
-                    onOpenWizard = AppState::openWizard,
+                    onOpenWizard = AppState::openScanner,
+                    onAddConfig = { showAddConfig = true },
                     onConnect = connect,
                 )
             }
@@ -178,6 +178,19 @@ private fun MainShell() {
     }
     if (showSettings) {
         SettingsSheet(onDismiss = { showSettings = false })
+    }
+    if (showAddConfig) {
+        AddConfigSheet(
+            initialText = state.customSourcesText,
+            initialIncludeDefaults = state.includeDefaults,
+            onDismiss = { showAddConfig = false },
+            onSave = { text, includeDefaults ->
+                showAddConfig = false
+                AppState.setIncludeDefaults(includeDefaults)
+                AppState.setCustomSources(text)
+                AppState.openScanner()
+            },
+        )
     }
 }
 

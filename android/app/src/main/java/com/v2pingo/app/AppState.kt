@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,14 +25,21 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-enum class Screen { HOME, SERVERS, SETUP, TYPES, RUNNING }
+enum class Screen { HOME, SERVERS, SCAN, RUNNING }
+
+const val DEFAULT_TARGET_URL = "https://cp.cloudflare.com/generate_204"
+const val DEFAULT_CONCURRENCY = "48"
 
 data class UiState(
     val screen: Screen = Screen.HOME,
     val busy: Boolean = false,
-    val sourcesText: String = "",
-    val targetUrl: String = "https://cp.cloudflare.com/generate_204",
-    val concurrency: String = "16",
+    // Only the user's own extra subscription URLs / config links are typed
+    // here; the bundled default sources live in the APK asset and are always
+    // added behind the scenes.
+    val customSourcesText: String = "",
+    val includeDefaults: Boolean = true,
+    val targetUrl: String = DEFAULT_TARGET_URL,
+    val concurrency: String = DEFAULT_CONCURRENCY,
     val timeoutSeconds: String = "30",
     val attempts: String = "3",
     val minSuccessRate: String = "0.5",
@@ -48,24 +56,24 @@ data class UiState(
 
 // AppState owns the single gomobile Session of the process and polls it while
 // a run is active. Everything runs on the main dispatcher; the blocking Go
-// calls hop to Dispatchers.IO.
+// calls and file writes hop to Dispatchers.IO.
 object AppState {
     private const val PREFS = "v2pingo"
     private const val DEFAULT_SUBS_ASSET = "sub-input.txt"
-    private const val DEFAULT_TARGET = "https://cp.cloudflare.com/generate_204"
-    private const val DEFAULT_CONCURRENCY = "16"
-    private const val PREFS_DEFAULTS_VERSION = 1
+    private const val PREFS_DEFAULTS_VERSION = 2
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: Session? = null
     private var pollJob: Job? = null
+    private var persistJob: Job? = null
     private var appContext: Context? = null
     private var defaultSources: String = ""
     private var resultsFile: File? = null
-    private var wizardReturn: Screen = Screen.SERVERS
+    private var scannerReturn: Screen = Screen.SERVERS
 
     // The default subscription list bundled from the repository's
-    // sub-input.txt (the same list the CLI ships).
+    // sub-input.txt. It is never shown in the UI; scans include it
+    // automatically unless the user switches it off.
     val defaultSourcesText: String
         get() = defaultSources
 
@@ -79,39 +87,62 @@ object AppState {
         defaultSources = loadDefaultSources(app)
         resultsFile = File(app.filesDir, "last_session.json")
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        var savedTarget = prefs.getString("target", DEFAULT_TARGET) ?: DEFAULT_TARGET
+
+        var savedTarget = prefs.getString("target", DEFAULT_TARGET_URL) ?: DEFAULT_TARGET_URL
         var savedConcurrency = prefs.getString("concurrency", DEFAULT_CONCURRENCY) ?: DEFAULT_CONCURRENCY
+        var savedCustom = prefs.getString("customSources", null)
+        val savedIncludeDefaults = prefs.getBoolean("includeDefaults", true)
         if (prefs.getInt("defaultsVersion", 0) < PREFS_DEFAULTS_VERSION) {
-            // 1.3.1: the old default target (cloudflare.com) answered with a
-            // redirect to a heavy homepage, which inflated every latency, and
-            // 32 concurrent sing-box instances starved phone CPUs. Upgrade the
-            // old defaults unless the user picked their own values.
-            if (savedTarget == "https://cloudflare.com") savedTarget = DEFAULT_TARGET
-            if (savedConcurrency == "32") savedConcurrency = DEFAULT_CONCURRENCY
+            // Upgrade old defaults once without touching user-picked values:
+            // - the site homepage target redirected and inflated every ping,
+            // - 32 / 16 workers made scans of the full source list very slow.
+            if (savedTarget == "https://cloudflare.com") savedTarget = DEFAULT_TARGET_URL
+            if (savedConcurrency == "32" || savedConcurrency == "16") savedConcurrency = DEFAULT_CONCURRENCY
+            if (savedCustom == null) {
+                // Versions before 1.4 kept a visible sources textarea. Keep the
+                // user's own extra lines (everything that is not a bundled
+                // default source) as custom sources; the bundled list itself
+                // is now implicit.
+                val defaults = defaultSources.lines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                val old = prefs.getString("sources", "") ?: ""
+                savedCustom = old.lines().map { it.trim() }.filter { it.isNotEmpty() && it !in defaults }.joinToString("\n")
+            }
             prefs.edit()
                 .putString("target", savedTarget)
                 .putString("concurrency", savedConcurrency)
+                .putString("customSources", savedCustom)
+                .putBoolean("includeDefaults", savedIncludeDefaults)
                 .putInt("defaultsVersion", PREFS_DEFAULTS_VERSION)
                 .apply()
         }
-        val saved = resultsFile?.let { JsonParsing.loadSession(it) }
         GeoCache.start(app)
         state = state.copy(
-            // The field starts empty: the user either loads the bundled
-            // defaults with the "Default configs" button or types/pastes their
-            // own sources, which are restored here on later launches.
-            sourcesText = prefs.getString("sources", "") ?: "",
+            customSourcesText = savedCustom ?: "",
+            includeDefaults = savedIncludeDefaults,
             targetUrl = savedTarget,
             concurrency = savedConcurrency,
             timeoutSeconds = prefs.getString("timeout", "30") ?: "30",
             attempts = prefs.getString("attempts", "3") ?: "3",
             minSuccessRate = prefs.getString("minSuccess", "0.5") ?: "0.5",
             batchSize = prefs.getString("batchSize", "1000") ?: "1000",
-            refresh = prefs.getBoolean("refresh", false),
-            results = saved?.results.orEmpty(),
-            progress = saved?.progress ?: RunProgress(),
+            refresh = false,
             selectedLink = prefs.getString("selectedLink", null),
         )
+        // Reading a big saved session can take a moment; keep it off the main thread.
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) { resultsFile?.let { JsonParsing.loadSession(it) } } ?: return@launch
+            if (state.results.isEmpty() && state.screen == Screen.HOME) {
+                state = state.copy(results = saved.results, progress = saved.progress)
+                dropStaleSelection(saved)
+            }
+        }
+    }
+
+    private fun dropStaleSelection(saved: SavedSession) {
+        val link = state.selectedLink
+        if (link != null && saved.results.none { it.rawLink == link }) {
+            state = state.copy(selectedLink = null)
+        }
     }
 
     private fun loadDefaultSources(context: Context): String {
@@ -123,23 +154,18 @@ object AppState {
         }
     }
 
-    // applyDefaultSources fills the sources field with the bundled sub-input
-    // list (the "Default configs" button).
-    fun applyDefaultSources() {
-        if (defaultSources.isBlank()) return
-        state = state.copy(sourcesText = defaultSources, notice = null)
+    // Custom sources are the user's own extra subscription URLs or config
+    // links. They are stored alongside the implicit default sources.
+    fun setCustomSources(text: String) {
+        state = state.copy(customSourcesText = text, notice = null)
+        savePrefs()
     }
 
-    fun setSources(text: String) { state = state.copy(sourcesText = text, notice = null) }
-
-    // appendSources adds pasted text as new lines, keeping whatever is already
-    // in the sources field.
-    fun appendSources(text: String) {
-        val addition = text.trim()
-        if (addition.isEmpty()) return
-        val current = state.sourcesText.trimEnd()
-        val combined = if (current.isEmpty()) addition else current + "\n" + addition
-        state = state.copy(sourcesText = combined, notice = null)
+    // setIncludeDefaults turns the bundled default sources on or off for
+    // scans (on by default).
+    fun setIncludeDefaults(value: Boolean) {
+        state = state.copy(includeDefaults = value)
+        savePrefs()
     }
 
     fun setTargetUrl(text: String) { state = state.copy(targetUrl = text) }
@@ -175,35 +201,57 @@ object AppState {
 
     fun clearTypes() { state = state.copy(selectedTypes = emptySet()) }
 
-    // openWizard opens the test flow (sources -> types -> running). The
-    // previous healthy servers stay in the list until a new test actually runs.
-    fun openWizard() {
+    // openScanner opens the scan screen. It fetches the sources automatically
+    // (defaults + the user's own links), so the first thing the user sees is
+    // the protocol list with counts to pick from.
+    fun openScanner() {
         val current = state.screen
-        if (current == Screen.HOME || current == Screen.SERVERS) wizardReturn = current
-        pollJob?.cancel()
-        pollJob = null
-        session?.close()
-        session = null
+        if (current == Screen.HOME || current == Screen.SERVERS) scannerReturn = current
+        closeSession()
         state = state.copy(
-            screen = Screen.SETUP,
+            screen = Screen.SCAN,
             preview = null,
             selectedTypes = emptySet(),
             notice = null,
             busy = false,
             cancelRequested = false,
         )
+        prepareScan(false)
     }
 
-    // closeWizard leaves the wizard (Setup or Types) and returns to the tab the
-    // wizard was opened from.
-    fun closeWizard() {
-        if (state.screen != Screen.SETUP && state.screen != Screen.TYPES) return
-        pollJob?.cancel()
-        pollJob = null
-        session?.close()
-        session = null
+    // prepareScan fetches the sources for the scan screen and refreshes the
+    // protocol counts. forceRefresh downloads the subscriptions again instead
+    // of reading the cache.
+    fun prepareScan(forceRefresh: Boolean = false) {
+        if (state.busy || state.screen != Screen.SCAN) return
+        val configJson = buildConfig(forceRefresh) ?: return
+        state = state.copy(busy = true, notice = null, preview = null, selectedTypes = emptySet())
+        scope.launch {
+            try {
+                val created = withContext(Dispatchers.IO) { Mobile.newSession(configJson) }
+                session?.close()
+                session = created
+                val raw = withContext(Dispatchers.IO) { created.preview() }
+                val preview = JsonParsing.parsePreview(raw)
+                savePrefs()
+                state = state.copy(
+                    busy = false,
+                    preview = preview,
+                    selectedTypes = preview.types.map { it.type }.toSet(),
+                )
+            } catch (e: Exception) {
+                state = state.copy(busy = false, notice = e.message ?: errorText())
+            }
+        }
+    }
+
+    // closeScanner leaves the scan screen and returns to the tab it was opened
+    // from.
+    fun closeScanner() {
+        if (state.screen != Screen.SCAN) return
+        closeSession()
         state = state.copy(
-            screen = wizardReturn,
+            screen = scannerReturn,
             preview = null,
             selectedTypes = emptySet(),
             notice = null,
@@ -211,18 +259,33 @@ object AppState {
         )
     }
 
-    fun backToSetup() {
-        state = state.copy(screen = Screen.SETUP, preview = null, selectedTypes = emptySet(), notice = null)
+    private fun closeSession() {
+        pollJob?.cancel()
+        pollJob = null
+        session?.close()
+        session = null
     }
 
     private fun errorText(): String = appContext?.getString(R.string.error_unknown) ?: "Error"
 
+    // scanSourceLines combines the implicit bundled default sources (when
+    // enabled) with the user's own lines.
+    private fun scanSourceLines(): List<String> {
+        val s = state
+        val lines = mutableListOf<String>()
+        if (s.includeDefaults && defaultSources.isNotBlank()) {
+            lines.addAll(defaultSources.lines())
+        }
+        lines.addAll(s.customSourcesText.lines())
+        return lines.map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
     // buildConfig validates the form and returns the session config JSON, or
     // sets a notice naming the first invalid field and returns null.
-    private fun buildConfig(): String? {
+    private fun buildConfig(refresh: Boolean): String? {
         val s = state
         val context = appContext ?: return null
-        val lines = s.sourcesText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val lines = scanSourceLines()
         val subs = lines.filter { it.startsWith("http://", true) || it.startsWith("https://", true) }
         val links = lines.filter { !(it.startsWith("http://", true) || it.startsWith("https://", true)) }
         if (subs.isEmpty() && links.isEmpty()) {
@@ -269,7 +332,7 @@ object AppState {
             .put("minSuccessRate", minSuccess)
             .put("batchSize", batch)
             .put("dataDir", File(context.filesDir, "v2pingo").absolutePath)
-            .put("refresh", s.refresh)
+            .put("refresh", refresh)
         return json.toString()
     }
 
@@ -277,7 +340,8 @@ object AppState {
         val context = appContext ?: return
         val s = state
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("sources", s.sourcesText)
+            .putString("customSources", s.customSourcesText)
+            .putBoolean("includeDefaults", s.includeDefaults)
             .putString("target", s.targetUrl)
             .putString("concurrency", s.concurrency)
             .putString("timeout", s.timeoutSeconds)
@@ -289,37 +353,15 @@ object AppState {
             .apply()
     }
 
-    // persistSession saves the healthy results and summary so the server list
-    // and quick connect survive an app restart.
-    private fun persistSession() {
+    // persistSessionAsync saves a snapshot of the healthy results on an IO
+    // thread (never on the main thread: large result lists made the UI freeze
+    // and could get the app killed).
+    private fun persistSessionAsync() {
         val file = resultsFile ?: return
-        val s = state
-        JsonParsing.saveSession(file, s.results, s.progress)
-    }
-
-    // preview fetches the sources, counts the config types and moves to the
-    // type-selection screen.
-    fun preview() {
-        if (state.busy) return
-        val configJson = buildConfig() ?: return
-        state = state.copy(busy = true, notice = null)
-        scope.launch {
-            try {
-                val created = withContext(Dispatchers.IO) { Mobile.newSession(configJson) }
-                session?.close()
-                session = created
-                val raw = withContext(Dispatchers.IO) { created.preview() }
-                val preview = JsonParsing.parsePreview(raw)
-                savePrefs()
-                state = state.copy(
-                    busy = false,
-                    screen = Screen.TYPES,
-                    preview = preview,
-                    selectedTypes = preview.types.map { it.type }.toSet(),
-                )
-            } catch (e: Exception) {
-                state = state.copy(busy = false, notice = e.message ?: errorText())
-            }
+        val snapshot = state
+        persistJob?.cancel()
+        persistJob = scope.launch(Dispatchers.IO) {
+            JsonParsing.saveSession(file, snapshot.results, snapshot.progress)
         }
     }
 
@@ -356,7 +398,8 @@ object AppState {
     private fun pollResults(current: Session) {
         pollJob?.cancel()
         pollJob = scope.launch {
-            var lastPersistedCount = -1
+            var lastPersistAt = 0L
+            var lastPersistCount = -1
             while (isActive) {
                 val progress = try {
                     JsonParsing.parseProgress(withContext(Dispatchers.IO) { current.progress() })
@@ -380,13 +423,17 @@ object AppState {
                         busy = false,
                         selectedLink = selected,
                     )
-                    persistSession()
+                    persistSessionAsync()
                     savePrefs()
                     break
                 }
-                if (items.isNotEmpty() && items.size != lastPersistedCount) {
-                    lastPersistedCount = items.size
-                    persistSession()
+                // Throttle result snapshots: writing thousands of items every
+                // tick was both slow and memory hungry.
+                val now = SystemClock.elapsedRealtime()
+                if (items.isNotEmpty() && items.size != lastPersistCount && (lastPersistAt == 0L || now - lastPersistAt > 4000L)) {
+                    lastPersistAt = now
+                    lastPersistCount = items.size
+                    persistSessionAsync()
                 }
                 delay(300)
             }
@@ -395,8 +442,12 @@ object AppState {
 
     private suspend fun fetchResults(current: Session, offset: Int): List<HealthyResult> {
         return try {
-            val raw = withContext(Dispatchers.IO) { current.results(offset.toLong()) }
-            JsonParsing.parseResults(raw)
+            // Fetch and parse off the main thread: bursts of new healthy
+            // results can make this JSON large.
+            withContext(Dispatchers.IO) {
+                val raw = current.results(offset.toLong())
+                JsonParsing.parseResults(raw)
+            }
         } catch (e: Exception) {
             emptyList()
         }
@@ -410,12 +461,17 @@ object AppState {
 
     private fun startRunService() {
         val context = appContext ?: return
-        ContextCompat.startForegroundService(context, Intent(context, RunService::class.java))
+        // The test itself runs in AppState; the foreground service only keeps
+        // the process alive and shows progress. A service start failure must
+        // not crash the app.
+        runCatching {
+            ContextCompat.startForegroundService(context, Intent(context, RunService::class.java))
+        }
     }
 
     private fun stopRunService() {
         val context = appContext ?: return
-        context.stopService(Intent(context, RunService::class.java))
+        runCatching { context.stopService(Intent(context, RunService::class.java)) }
     }
 
     // The healthy links live in state (also restored after a restart), so
