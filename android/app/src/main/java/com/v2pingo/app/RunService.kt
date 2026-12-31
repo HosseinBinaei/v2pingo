@@ -60,7 +60,7 @@ class RunService : Service() {
                 if (AppState.state.screen != Screen.RUNNING) break
                 delay(1000)
             }
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            ServiceCompat.stopForeground(this@RunService, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
         return START_NOT_STICKY

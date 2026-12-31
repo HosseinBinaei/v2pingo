@@ -77,6 +77,16 @@ object AppState {
     }
 
     fun setSources(text: String) { state = state.copy(sourcesText = text, notice = null) }
+
+    // appendSources adds pasted text as new lines, keeping whatever is already
+    // in the sources field.
+    fun appendSources(text: String) {
+        val addition = text.trim()
+        if (addition.isEmpty()) return
+        val current = state.sourcesText.trimEnd()
+        val combined = if (current.isEmpty()) addition else current + "\n" + addition
+        state = state.copy(sourcesText = combined, notice = null)
+    }
     fun setTargetUrl(text: String) { state = state.copy(targetUrl = text) }
     fun setConcurrency(text: String) { state = state.copy(concurrency = text) }
     fun setTimeoutSeconds(text: String) { state = state.copy(timeoutSeconds = text) }
@@ -206,7 +216,7 @@ object AppState {
         val current = session ?: return
         if (s.busy) return
         if (s.selectedTypes.isEmpty()) {
-            state = s.copy(notice = appContext?.getString(R.string.select_hint))
+            state = s.copy(notice = appContext?.getString(R.string.select_type_required))
             return
         }
         state = s.copy(

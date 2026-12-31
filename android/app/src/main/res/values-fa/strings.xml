@@ -1,29 +1,54 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">v2pingo</string>
+    <string name="tagline">تستر سلامت پروکسی</string>
 
-    <string name="setup_hint">آدرس اشتراک‌ها و/یا لینک کانفیگ‌ها را اینجا بچسبان (هر خط یکی)، بعد نوع کانفیگ‌هایی که تست شوند را انتخاب کن.</string>
+    <string name="hero_title">کانفیگ‌های اشتراکت را یک‌جا بسنج.</string>
+    <string name="hero_body">آدرس اشتراک یا لینک کانفیگ‌ها را بچسبان؛ نودهای سالم را با تأخیر و پایداری‌شان بردار.</string>
+
+    <string name="sources_title">منابع</string>
     <string name="sources_label">آدرس اشتراک‌ها یا لینک‌ها</string>
+    <string name="paste_button">چسباندن</string>
+    <string name="sources_hint">هر خط یک آدرس یا لینک</string>
+    <string name="sources_count">%1$d خط</string>
+
     <string name="advanced_settings">تنظیمات پیشرفته</string>
     <string name="target_label">آدرس تست</string>
-    <string name="concurrency_label">هم‌روندی (۱ تا ۲۰۰)</string>
-    <string name="timeout_label">مهلت هر کانفیگ (ثانیه)</string>
-    <string name="attempts_label">تعداد پروب (۱ تا ۱۰)</string>
-    <string name="min_success_label">حداقل نرخ موفقیت (۰ تا ۱)</string>
+    <string name="concurrency_label">هم‌روندی</string>
+    <string name="timeout_label">مهلت (ثانیه)</string>
+    <string name="attempts_label">تعداد پروپ</string>
+    <string name="min_success_label">حداقل موفقیت</string>
     <string name="batch_size_label">اندازهٔ بچ</string>
-    <string name="refresh_label">دریافت دوبارهٔ اشتراک‌ها از اینترنت (نادیده‌گرفتن کش)</string>
+    <string name="refresh_label">دریافت دوبارهٔ اشتراک‌ها</string>
+    <string name="refresh_hint">منابع از اینترنت دانلود شوند و کش نادیده گرفته شود.</string>
     <string name="preview_button">دریافت و انتخاب نوع</string>
+    <string name="preview_loading">در حال دریافت منابع…</string>
     <string name="privacy_note">نتایج فقط روی همین گوشی می‌مانند؛ چیزی به سرویس‌های paste ارسال نمی‌شود.</string>
 
+    <string name="step_of">مرحلهٔ %1$d از %2$d</string>
+    <string name="types_screen_title">انتخاب نوع کانفیگ</string>
+    <string name="types_found_suffix">لینک در منابع پیدا شد</string>
     <string name="select_hint">نوع کانفیگ‌هایی که می‌خواهی تست شوند را انتخاب کن.</string>
-    <string name="types_title">%1$d لینک پیدا شد — نوع‌هایی که تست شوند را انتخاب کن</string>
-    <string name="no_types_found">هیچ کانفیگ پشتیبانی‌شده‌ای در این منابع پیدا نشد.</string>
     <string name="warnings_prefix">هشدار: %1$s</string>
-    <string name="back">بازگشت</string>
-    <string name="start_test">شروع تست</string>
+    <string name="no_types_found">هیچ کانفیگ پشتیبانی‌شده‌ای پیدا نشد.</string>
+    <string name="empty_types_body">منابع را ویرایش کن یا اشتراک دیگری را امتحان کن.</string>
+    <string name="edit_sources">بازگشت و ویرایش منابع</string>
     <string name="select_all">همه</string>
     <string name="select_none">هیچ‌کدام</string>
+    <string name="type_count">%1$d لینک</string>
+    <string name="start_test_count">شروع تست (%1$d)</string>
+    <string name="back">بازگشت</string>
+    <string name="select_type_required">حداقل یک نوع کانفیگ انتخاب کن.</string>
 
+    <string name="running_title">در حال تست</string>
+    <string name="running_target">هدف: %1$s</string>
+    <string name="tested_of">%1$d از %2$d</string>
+    <string name="healthy_so_far">%1$d سالم از %2$d تست‌شده</string>
+    <string name="live_results_title">نودهای سالم</string>
+    <string name="live_empty">هنوز نود سالمی پیدا نشده؛ اولین نتیجه همین‌جا ظاهر می‌شود.</string>
+    <string name="core_errors_line">خطای هسته: %1$d</string>
+    <string name="cancel_test">لغو تست</string>
+    <string name="canceling">در حال لغو…</string>
     <string name="phase_preparing">در حال آماده‌سازی منابع…</string>
     <string name="phase_testing">در حال تست…</string>
     <string name="phase_done">تمام شد</string>
@@ -35,33 +60,33 @@
     <string name="flaky_label">ناپایدار</string>
     <string name="core_error_label">خطای هسته</string>
     <string name="unreachable_label">غیرقابل‌دسترس</string>
-    <string name="elapsed_label">زمان سپری‌شده</string>
-    <string name="live_results_title">نودهای سالم تا این لحظه</string>
-    <string name="cancel_test">لغو تست</string>
-    <string name="canceling">در حال لغو…</string>
+    <string name="elapsed_label">زمان</string>
 
-    <string name="run_finished">تست تمام شد</string>
+    <string name="results_title">نتیجهٔ تست</string>
+    <string name="healthy_nodes_unit">نود سالم</string>
+    <string name="breakdown_line">%1$d تست‌شده · %2$d ناموفق · %3$d ناپایدار · %4$d غیرقابل‌دسترس</string>
     <string name="run_canceled_note">تست لغو شد؛ لینک‌های سالمِ پیدا‌شده تا لحظهٔ لغو نگه داشته شدند.</string>
     <string name="run_error_prefix">اجرا با خطا متوقف شد: %1$s</string>
-    <string name="results_summary_title">نودهای سالم (%1$d)</string>
+    <string name="no_healthy_title">هیچ نود سالمی پیدا نشد.</string>
+    <string name="no_healthy_body">آدرس هدف یا آستانهٔ موفقیت را عوض کن و دوباره تست بگیر.</string>
+    <string name="results_list_title">نودهای سالم</string>
     <string name="copy_links">کپی لینک‌های سالم</string>
-    <string name="share_file">اشتراک‌گذاری فایل</string>
+    <string name="share_file">اشتراک‌گذاری</string>
+    <string name="share_links">اشتراک‌گذاری لینک‌های سالم</string>
     <string name="new_run">تست جدید</string>
     <string name="copied_links">لینک‌های سالم کپی شد</string>
-    <string name="no_healthy_results">هیچ نود سالمی پیدا نشد.</string>
-    <string name="share_links">اشتراک‌گذاری لینک‌های سالم</string>
 
     <string name="cancel">لغو</string>
     <string name="notification_channel_name">اجرای تست</string>
     <string name="notification_title">تست v2pingo در حال اجراست</string>
-    <string name="notification_progress">%1$d از %2$d تست‌شده · %3$d سالم</string>
+    <string name="notification_progress">%1$d از %2$d تست‌شده، %3$d سالم</string>
 
     <string name="error_no_sources">حداقل یک آدرس اشتراک یا لینک کانفیگ وارد کن.</string>
+    <string name="error_target_url">آدرس تست باید با http:// یا https:// شروع شود.</string>
     <string name="error_concurrency">هم‌روندی باید بین ۱ تا ۲۰۰ باشد.</string>
     <string name="error_timeout">مهلت زمانی باید بین ۱ تا ۳۰۰ ثانیه باشد.</string>
-    <string name="error_attempts">تعداد پروب باید بین ۱ تا ۱۰ باشد.</string>
+    <string name="error_attempts">تعداد پروپ باید بین ۱ تا ۱۰ باشد.</string>
     <string name="error_min_success">حداقل نرخ موفقیت باید بزرگ‌تر از ۰ و حداکثر ۱ باشد.</string>
     <string name="error_batch_size">اندازهٔ بچ باید بین ۱۰۰ تا ۵۰۰۰ باشد.</string>
-    <string name="error_target_url">آدرس تست باید با http:// یا https:// شروع شود.</string>
     <string name="error_unknown">خطای ناشناخته</string>
 </resources>

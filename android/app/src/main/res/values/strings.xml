@@ -1,30 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">v2pingo</string>
+    <string name="app_name" translatable="false">v2pingo</string>
+    <string name="tagline">proxy health tester</string>
 
-    <string name="setup_hint">Paste subscription URLs and/or share links below (one per line), then pick the config types to test.</string>
+    <string name="hero_title">Test your subscriptions in one sweep.</string>
+    <string name="hero_body">Paste subscription URLs or share links, then keep the healthy nodes with their latency and stability.</string>
+
+    <string name="sources_title">Sources</string>
     <string name="sources_label">Subscription URLs or share links</string>
     <string name="sources_placeholder" translatable="false">https://example.com/sub.txt\nvless://...\nsocks5://1.2.3.4:1080</string>
+    <string name="paste_button">Paste</string>
+    <string name="sources_hint">One URL or share link per line</string>
+    <string name="sources_count">%1$d lines</string>
+
     <string name="advanced_settings">Advanced settings</string>
     <string name="target_label">Test URL</string>
-    <string name="concurrency_label">Concurrency (1-200)</string>
-    <string name="timeout_label">Timeout (seconds)</string>
-    <string name="attempts_label">Probes (1-10)</string>
-    <string name="min_success_label">Min success rate (0-1)</string>
+    <string name="concurrency_label">Concurrency</string>
+    <string name="timeout_label">Timeout (s)</string>
+    <string name="attempts_label">Probes</string>
+    <string name="min_success_label">Min success</string>
     <string name="batch_size_label">Batch size</string>
-    <string name="refresh_label">Refresh subscriptions from the network (ignore cache)</string>
+    <string name="refresh_label">Refresh subscriptions</string>
+    <string name="refresh_hint">Download the sources again instead of using the cache.</string>
     <string name="preview_button">Fetch and choose types</string>
+    <string name="preview_loading">Fetching sources…</string>
     <string name="privacy_note">Results stay on this phone. Nothing is uploaded to paste services.</string>
 
-    <string name="select_hint">Pick the config types to test.</string>
-    <string name="types_title">%1$d links found — pick the types to test</string>
-    <string name="no_types_found">No supported config was found in these sources.</string>
+    <string name="step_of">Step %1$d of %2$d</string>
+    <string name="types_screen_title">Choose config types</string>
+    <string name="types_found_suffix">links found in your sources</string>
+    <string name="select_hint">Pick the types you want to test.</string>
     <string name="warnings_prefix">Warning: %1$s</string>
-    <string name="back">Back</string>
-    <string name="start_test">Start test</string>
+    <string name="no_types_found">No supported config was found.</string>
+    <string name="empty_types_body">Edit the sources or try another subscription.</string>
+    <string name="edit_sources">Back to edit sources</string>
     <string name="select_all">All</string>
     <string name="select_none">None</string>
+    <string name="type_count">%1$d links</string>
+    <string name="start_test_count">Start test (%1$d)</string>
+    <string name="back">Back</string>
+    <string name="select_type_required">Pick at least one config type.</string>
 
+    <string name="running_title">Testing</string>
+    <string name="running_target">Target: %1$s</string>
+    <string name="tested_of">%1$d of %2$d</string>
+    <string name="healthy_so_far">%1$d healthy of %2$d tested</string>
+    <string name="live_results_title">Healthy nodes</string>
+    <string name="live_empty">No healthy node yet. The first result will appear here.</string>
+    <string name="core_errors_line">Core errors: %1$d</string>
+    <string name="cancel_test">Cancel test</string>
+    <string name="canceling">Cancelling…</string>
     <string name="phase_preparing">Preparing sources…</string>
     <string name="phase_testing">Testing…</string>
     <string name="phase_done">Done</string>
@@ -32,37 +57,37 @@
     <string name="phase_error">Failed</string>
     <string name="tested_label">Tested</string>
     <string name="healthy_label">Healthy</string>
-    <string name="dead_label">Failed probes</string>
+    <string name="dead_label">Failed</string>
     <string name="flaky_label">Flaky</string>
     <string name="core_error_label">Core errors</string>
     <string name="unreachable_label">Unreachable</string>
     <string name="elapsed_label">Elapsed</string>
-    <string name="live_results_title">Healthy nodes so far</string>
-    <string name="cancel_test">Cancel test</string>
-    <string name="canceling">Cancelling…</string>
 
-    <string name="run_finished">Test finished</string>
+    <string name="results_title">Test results</string>
+    <string name="healthy_nodes_unit">healthy nodes</string>
+    <string name="breakdown_line">%1$d tested · %2$d failed · %3$d flaky · %4$d unreachable</string>
     <string name="run_canceled_note">The test was canceled; healthy links found before the cancel were kept.</string>
     <string name="run_error_prefix">Run failed: %1$s</string>
-    <string name="results_summary_title">Healthy nodes (%1$d)</string>
+    <string name="no_healthy_title">No healthy node was found.</string>
+    <string name="no_healthy_body">Try a different test URL or success threshold and run again.</string>
+    <string name="results_list_title">Healthy nodes</string>
     <string name="copy_links">Copy healthy links</string>
-    <string name="share_file">Share as file</string>
+    <string name="share_file">Share</string>
+    <string name="share_links">Share healthy links</string>
     <string name="new_run">New test</string>
     <string name="copied_links">Healthy links copied</string>
-    <string name="no_healthy_results">No healthy node was found.</string>
-    <string name="share_links">Share healthy links</string>
 
     <string name="cancel">Cancel</string>
     <string name="notification_channel_name">Test run</string>
     <string name="notification_title">v2pingo test running</string>
-    <string name="notification_progress">%1$d / %2$d tested · %3$d healthy</string>
+    <string name="notification_progress">%1$d of %2$d tested, %3$d healthy</string>
 
     <string name="error_no_sources">Enter at least one subscription URL or share link.</string>
+    <string name="error_target_url">Test URL must start with http:// or https://.</string>
     <string name="error_concurrency">Concurrency must be between 1 and 200.</string>
     <string name="error_timeout">Timeout must be between 1 and 300 seconds.</string>
     <string name="error_attempts">Probes must be between 1 and 10.</string>
     <string name="error_min_success">Minimum success rate must be greater than 0 and at most 1.</string>
     <string name="error_batch_size">Batch size must be between 100 and 5000.</string>
-    <string name="error_target_url">Test URL must start with http:// or https://.</string>
     <string name="error_unknown">Unknown error</string>
 </resources>
