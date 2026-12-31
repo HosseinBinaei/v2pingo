@@ -188,8 +188,9 @@ SHA256 همهٔ فایل‌ها هم‌راهشان منتشر می‌شود:
 سابسکریپشن‌ها یعنی [`sub-input.txt`](sub-input.txt) علاوه بر آن به‌صورت فایل مستقل هم به ریلیز
 پیوست می‌شود تا بدون باز کردن آرشیو بتوانید آن را ببینید یا به‌روزرسانی کنید.
 
-باینری‌های ریلیز با تگ‌های `with_quic` و `with_utls` ساخته می‌شوند، بنابراین Hysteria2 (روی
-QUIC) و Reality در VLESS/Trojan (روی uTLS) از همان ابتدا کار می‌کنند.
+باینری‌های ریلیز با تگ‌های `with_quic`، `with_utls`، `with_wireguard` و `with_gvisor` ساخته
+می‌شوند، بنابراین Hysteria2 (روی QUIC)، Reality در VLESS/Trojan (روی uTLS) و WireGuard از همان
+ابتدا کار می‌کنند.
 
 آرشیو پلتفرم خود را دانلود و استخراج کنید و باینری `v2pingo` را اجرا کنید — هیچ وابستگی زمان اجرا
 لازم نیست (باینری‌ها کاملاً استاتیک‌اند). چون `sub-input.txt` بعد از استخراج کنار باینری قرار
@@ -218,7 +219,7 @@ git push origin v1.0.0
 ```powershell
 git clone https://github.com/HosseinBinaei/v2pingo.git
 cd v2pingo
-go build -tags "with_quic,with_utls" -o v2pingo.exe ./cmd/v2pingo
+go build -tags "with_quic,with_utls,with_wireguard,with_gvisor" -o v2pingo.exe ./cmd/v2pingo
 ```
 
 ۳. اجرا:
@@ -256,7 +257,7 @@ export PATH=$PATH:/usr/local/go/bin
 ```bash
 git clone https://github.com/HosseinBinaei/v2pingo.git
 cd v2pingo
-go build -tags "with_quic,with_utls" -o v2pingo ./cmd/v2pingo
+go build -tags "with_quic,with_utls,with_wireguard,with_gvisor" -o v2pingo ./cmd/v2pingo
 ```
 
 ۳. اجرا:
@@ -278,7 +279,7 @@ brew install go
 ```bash
 git clone https://github.com/HosseinBinaei/v2pingo.git
 cd v2pingo
-go build -tags "with_quic,with_utls" -o v2pingo ./cmd/v2pingo
+go build -tags "with_quic,with_utls,with_wireguard,with_gvisor" -o v2pingo ./cmd/v2pingo
 ```
 
 ۳. اجرا:
@@ -308,39 +309,40 @@ Bash / مک / لینوکس:
 
 ```bash
 # ساخت فایل اجرایی ویندوز از لینوکس/مک
-GOOS=windows GOARCH=amd64 go build -tags "with_quic,with_utls" -o v2pingo.exe ./cmd/v2pingo
+GOOS=windows GOARCH=amd64 go build -tags "with_quic,with_utls,with_wireguard,with_gvisor" -o v2pingo.exe ./cmd/v2pingo
 
 # لینوکس ARM64 (مثلاً رزبری‌پای یا سرور ARM)
-GOOS=linux GOARCH=arm64 go build -tags "with_quic,with_utls" -o v2pingo-arm64 ./cmd/v2pingo
+GOOS=linux GOARCH=arm64 go build -tags "with_quic,with_utls,with_wireguard,with_gvisor" -o v2pingo-arm64 ./cmd/v2pingo
 
 # مک Apple Silicon
-GOOS=darwin GOARCH=arm64 go build -tags "with_quic,with_utls" -o v2pingo-darwin-arm64 ./cmd/v2pingo
+GOOS=darwin GOARCH=arm64 go build -tags "with_quic,with_utls,with_wireguard,with_gvisor" -o v2pingo-darwin-arm64 ./cmd/v2pingo
 ```
 
 PowerShell (ویندوز):
 
 ```powershell
 # ساخت فایل اجرایی لینوکس از ویندوز
-$env:GOOS="linux"; $env:GOARCH="amd64"; go build -tags "with_quic,with_utls" -o v2pingo ./cmd/v2pingo
+$env:GOOS="linux"; $env:GOARCH="amd64"; go build -tags "with_quic,with_utls,with_wireguard,with_gvisor" -o v2pingo ./cmd/v2pingo
 
 # ساخت همهٔ هدف‌های دسکتاپ با هم
 $env:CGO_ENABLED="0"
 foreach ($t in @(@("windows","amd64"),@("linux","amd64"),@("linux","arm64"),@("darwin","arm64"))) {
   $env:GOOS=$t[0]; $env:GOARCH=$t[1]
   $ext = if ($t[0] -eq "windows") { ".exe" } else { "" }
-  go build -tags "with_quic,with_utls" -o "v2pingo-$($t[0])-$($t[1])$ext" ./cmd/v2pingo
+  go build -tags "with_quic,with_utls,with_wireguard,with_gvisor" -o "v2pingo-$($t[0])-$($t[1])$ext" ./cmd/v2pingo
 }
 ```
 
 ### نصب از روی سورس (همهٔ سیستم‌عامل‌ها)
 
-همهٔ ساخت‌های از روی سورس باید تگ‌های `with_quic` و `with_utls` را داشته باشند؛ در غیر این صورت
-sing-box در زمان اجرا Hysteria2 (روی QUIC) و Reality در VLESS/Trojan (روی uTLS) را غیرفعال
-می‌کند و آن کانفیگ‌ها به‌صورت `core-error` دیده می‌شوند. با `go install` باینری را در مسیر `GOBIN`
-(به‌طور پیش‌فرض `$HOME/go/bin`) قرار دهید:
+همهٔ ساخت‌های از روی سورس باید تگ‌های `with_quic`، `with_utls`، `with_wireguard` و `with_gvisor`
+را داشته باشند؛ در غیر این صورت sing-box در زمان اجرا Hysteria2 (روی QUIC)، Reality در
+VLESS/Trojan (روی uTLS) و WireGuard (روی gVisor) را غیرفعال می‌کند و آن کانفیگ‌ها به‌صورت
+`core-error` دیده می‌شوند. با `go install` باینری را در مسیر `GOBIN` (به‌طور پیش‌فرض `$HOME/go/bin`)
+قرار دهید:
 
 ```bash
-go install -tags "with_quic,with_utls" ./cmd/v2pingo
+go install -tags "with_quic,with_utls,with_wireguard,with_gvisor" ./cmd/v2pingo
 ```
 
 ---
@@ -411,7 +413,7 @@ go install -tags "with_quic,with_utls" ./cmd/v2pingo
 
 ```text
 Saved 42 HTTP 2xx configuration(s) to results/results_20261009_183039.md
-Upload the saved results to a paste service and get a shareable link? [y/N]: y
+Upload results to paste.rs (fallback: paste.c-net.org, dpaste.org)? [y/N]: y
 Paste link: https://paste.rs/AbCdE
 ```
 
@@ -613,6 +615,7 @@ Refresh subscriptions from their source links? [y/N]:
 | `-cache` | `bool` | `true` | پرسش دربارهٔ استفادهٔ مجدد از فایل‌های کش؛ `false` کش را غیرفعال و همیشه دانلود تازه می‌کند. |
 | `-cache-dir` | `string` | `cache` | پوشه‌ای که فایل‌های سابسکریپشن دریافت‌شده را نگه می‌دارد. |
 | `-types` | `string` | *(خالی)* | انواع کانفیگ برای تست، جداشده با کاما (`vmess`، `vless`، `trojan`، `shadowsocks`/`ss`، `socks`/`socks5`، `hysteria2`/`hy2`، `wireguard`/`wg`). خالی یعنی همه انواع تست شوند و صفحهٔ فیلتر نوع در TUI پرسیده شود؛ با مقدار، آن صفحه رد می‌شود و فیلتر بلافاصله بعد از دریافت اعمال می‌گردد. |
+| `-resume` | `string` | *(خالی)* | مسیر فایل نتایج یک اجرای قطع‌شده؛ همان فایل و `.checkpoint` کنارش دوباره استفاده می‌شوند تا بچ‌های تمام‌شده دوباره تست نشوند (فایل باید از قبل وجود داشته باشد). |
 | `-v`, `-verbose` | `bool` | `false` | فعال‌کردن خروجی verbose (چاپ تست‌های ناموفق). |
 | `-version` | — | — | چاپ نسخه (در خروجی `go build` ساده مقدار `dev` و در باینری‌های ریلیز تگ ریلیز) و خروج. |
 | `-paste` | `bool` | `true` | پرسش دربارهٔ بارگذاری فایل نتایج در سرویس paste (`false` هرگز نمی‌پرسد). |
@@ -696,8 +699,11 @@ Refresh subscriptions from their source links? [y/N]:
 
 - در هر لحظه فقط یک بچ از کانفیگ‌های پارس‌شده در حافظه است.
 - لینک‌های سالم هر بچ به‌صورت تدریجی به `results/results_YYYYMMDD_HHMMSS.md` افزوده می‌شوند.
-- یک فایل checkpoint کنار آن (`results_...md.checkpoint`) بچ‌های تکمیل‌شده را ثبت می‌کند تا یک
-  اجرای قطع‌شده (`Ctrl+C`) بدون تست مجدد بچ‌های تمام‌شده ادامه یابد.
+- یک فایل checkpoint کنار آن (`results_...md.checkpoint`) بچ‌های تکمیل‌شده را ثبت می‌کند. برای
+  ادامهٔ یک اجرای قطع‌شده (`Ctrl+C`)، همان ورودی‌های سابسکریپشن را دوباره با
+  `-resume results/results_YYYYMMDD_HHMMSS.md` اجرا کنید: بچ‌های تمام‌شده رد می‌شوند و بچ‌های
+  باقی‌مانده به همان فایل نتایج افزوده می‌شوند. فقط بچ‌های کامل ذخیره می‌شوند — بچی که در
+  میانهٔ کار قطع شده باشد، هنگام ادامه به‌طور کامل دوباره تست می‌شود.
 - یک گزارش تفصیلی کناری (`results_...md.details.md`) نتیجهٔ هر نود شامل probeها، صدک‌های
   تأخیر/TTFB/جیتر، سرعت و متن خطا را ثبت می‌کند — از قبل پاک‌سازی‌شده و بدون لینک اشتراک یا
   اعتبارنامه.
@@ -711,8 +717,8 @@ Refresh subscriptions from their source links? [y/N]:
 ### خروجی زندهٔ تست
 
 ```text
-[✓ SUCCESS] [#14] [vless] 104.21.58.12:443 - 182ms (HTTP 200) [3/3 probes (100%), p95 280ms, jitter 35ms; DL 12.40 Mbps; UP 1.80 Mbps]
-[✓ SUCCESS] [#28] [trojan] sg.proxy-node.net:443 - 245ms (HTTP 200) [3/3 probes (100%), p95 310ms, jitter 40ms; DL 8.20 Mbps; UP 0.95 Mbps]
+[✓ SUCCESS] [#14] [vless] 104.21.58.12:443 - 182ms (HTTP 200) [3/3 probes (100%), p95 280ms, jitter 35ms]
+[✓ SUCCESS] [#28] [trojan] sg.proxy-node.net:443 - 245ms (HTTP 200) [3/3 probes (100%), p95 310ms, jitter 40ms]
 [✓ SUCCESS] [#35] [vmess] us-east.server.org:80 - 310ms (HTTP 204) [3/3 probes (100%), p95 390ms, jitter 50ms]
 ```
 
@@ -750,7 +756,7 @@ Detailed report: results/results_20261009_183039.md.details.md
 
 ```text
 Saved 42 HTTP 2xx configuration(s) to results/results_20261009_183039.md
-Upload the saved results to a paste service and get a shareable link? [y/N]: y
+Upload results to paste.rs (fallback: paste.c-net.org, dpaste.org)? [y/N]: y
 Paste link: https://paste.rs/AbCdE
 ```
 
@@ -787,7 +793,7 @@ Cloudflare از `https://speed.cloudflare.com/__down?bytes=<حجم دانلود>
 کل مجموعه تست‌های واحد و یکپارچهٔ Go را با همان تگ‌های ساختِ CI و ریلیز اجرا کنید:
 
 ```bash
-go test -tags "with_quic,with_utls" ./...
+go test -tags "with_quic,with_utls,with_wireguard,with_gvisor" ./...
 ```
 
 تست‌های واحد parser/subscription/reporter/paste در چند ثانیه اجرا می‌شوند. تست‌های یکپارچهٔ
@@ -795,8 +801,8 @@ go test -tags "with_quic,with_utls" ./...
 می‌اندازند؛ بنابراین در اولین اجرا مهلت زمانی بیشتری بدهید:
 
 ```bash
-go test -tags "with_quic,with_utls" -timeout 120s ./cmd/v2pingo/ -v
-go vet -tags "with_quic,with_utls" ./...
+go test -tags "with_quic,with_utls,with_wireguard,with_gvisor" -timeout 120s ./cmd/v2pingo/ -v
+go vet -tags "with_quic,with_utls,with_wireguard,with_gvisor" ./...
 ```
 
 ---
@@ -849,8 +855,8 @@ sub-input.txt (هر آدرس در یک خط) + آدرس‌های سفارشی -s
 Issue و Pull Request پذیرفته می‌شوند:
 
 ۱. مخزن را fork کنید و یک شاخهٔ ویژگی (feature branch) بسازید.
-۲. `go vet -tags "with_quic,with_utls" ./...` و
-   `go test -tags "with_quic,with_utls" -timeout 120s ./...` را اجرا کنید (تست‌های یکپارچه به
+۲. `go vet -tags "with_quic,with_utls,with_wireguard,with_gvisor" ./...` و
+   `go test -tags "with_quic,with_utls,with_wireguard,with_gvisor" -timeout 120s ./...` را اجرا کنید (تست‌های یکپارچه به
    مهلت بیشتر نیاز دارند).
 ۳. تغییرات `sub-input.txt` را حداقلی نگه دارید و توضیح دهید چرا منبعی اضافه یا حذف شده است.
 ۴. فایل‌های `v2pingo.exe`، `cache/`، `results/`، `type-of-results/` یا محتوای سابسکریپشن محلی را
@@ -869,4 +875,6 @@ Issue و Pull Request پذیرفته می‌شوند:
 
 ## مجوز
 
-مجوز MIT — فایل [LICENSE](LICENSE) را ببینید.
+مجوز GNU General Public License نسخهٔ ۳ یا بالاتر (GPL-3.0-or-later) — فایل [LICENSE](LICENSE) را
+ببینید. این پروژه [sing-box](https://github.com/SagerNet/sing-box) را که خودش تحت
+GPL-3.0-or-later است لینک می‌کند، بنابراین اثر ترکیبی هم با همین مجوز منتشر می‌شود.
