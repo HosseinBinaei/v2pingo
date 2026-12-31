@@ -32,7 +32,9 @@ const (
 	defaultConcurrency    = 32
 	defaultTimeoutSeconds = 30
 	defaultBatchSize      = 1000
-	previewTimeout        = 90 * time.Second
+	// previewTimeout covers the sequential download of every source in the
+	// bundled sub-input.txt list on a mobile connection.
+	previewTimeout = 120 * time.Second
 )
 
 // Run phases reported in the Progress JSON.
@@ -358,7 +360,7 @@ func (s *Session) finishLocked(phase, errMsg string) {
 func (s *Session) fetch(ctx context.Context, mode subscription.FetchMode, warn func(format string, args ...any)) []string {
 	var fetched []string
 	if len(s.cfg.Subscriptions) > 0 {
-		client := &http.Client{Timeout: 30 * time.Second}
+		client := &http.Client{Timeout: 20 * time.Second}
 		fetched = subscription.FetchSubscriptionsWithWarn(ctx, s.cfg.Subscriptions, client, s.cacheDir, mode, warn)
 	}
 	links := make([]string, 0, len(fetched)+len(s.cfg.RawLinks))

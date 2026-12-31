@@ -50,11 +50,18 @@ data class UiState(
 // calls hop to Dispatchers.IO.
 object AppState {
     private const val PREFS = "v2pingo"
+    private const val DEFAULT_SUBS_ASSET = "sub-input.txt"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: Session? = null
     private var pollJob: Job? = null
     private var appContext: Context? = null
+    private var defaultSources: String = ""
+
+    // The default subscription list bundled from the repository's
+    // sub-input.txt (the same list the CLI ships).
+    val defaultSourcesText: String
+        get() = defaultSources
 
     var state by mutableStateOf(UiState())
         private set
@@ -63,9 +70,12 @@ object AppState {
         if (appContext != null) return
         val app = context.applicationContext
         appContext = app
+        defaultSources = loadDefaultSources(app)
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         state = state.copy(
-            sourcesText = prefs.getString("sources", "") ?: "",
+            // A first launch starts with the bundled sources; an explicitly
+            // saved (even empty) list from an earlier session is kept as is.
+            sourcesText = prefs.getString("sources", null) ?: defaultSources,
             targetUrl = prefs.getString("target", "https://cloudflare.com") ?: "https://cloudflare.com",
             concurrency = prefs.getString("concurrency", "32") ?: "32",
             timeoutSeconds = prefs.getString("timeout", "30") ?: "30",
@@ -74,6 +84,20 @@ object AppState {
             batchSize = prefs.getString("batchSize", "1000") ?: "1000",
             refresh = prefs.getBoolean("refresh", false),
         )
+    }
+
+    private fun loadDefaultSources(context: Context): String {
+        return try {
+            val raw = context.assets.open(DEFAULT_SUBS_ASSET).bufferedReader().use { it.readText() }
+            raw.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.joinToString("\n")
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    fun restoreDefaultSources() {
+        if (defaultSources.isBlank()) return
+        state = state.copy(sourcesText = defaultSources, notice = null)
     }
 
     fun setSources(text: String) { state = state.copy(sourcesText = text, notice = null) }

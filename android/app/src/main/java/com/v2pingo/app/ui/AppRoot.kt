@@ -183,6 +183,31 @@ private fun AppField(
     )
 }
 
+@Composable
+private fun SourceChip(iconRes: Int, text: String, container: Color, content: Color, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Surface(
+        shape = shape,
+        color = container,
+        contentColor = content,
+        modifier = Modifier.height(48.dp).clip(shape).clickable(role = Role.Button, onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(iconRes), contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
 private fun pasteFromClipboard(context: Context) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val text = clipboard.primaryClip
@@ -199,6 +224,8 @@ private fun SetupScreen(state: UiState) {
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
     val chevronRotation by animateFloatAsState(if (showAdvanced) 180f else 0f, label = "chevron")
     val lineCount = remember(state.sourcesText) { state.sourcesText.lines().count { it.isNotBlank() } }
+    val usingDefaults = AppState.defaultSourcesText.isNotBlank() &&
+        state.sourcesText.trim() == AppState.defaultSourcesText.trim()
     val context = LocalContext.current
 
     AppScaffold { padding ->
@@ -254,28 +281,13 @@ private fun SetupScreen(state: UiState) {
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Spacer(Modifier.weight(1f))
-                        val pasteShape = RoundedCornerShape(12.dp)
-                        Surface(
-                            shape = pasteShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier
-                                .clip(pasteShape)
-                                .clickable(role = Role.Button) { pasteFromClipboard(context) },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(painterResource(R.drawable.ic_paste), contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    stringResource(R.string.paste_button),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
+                        SourceChip(
+                            iconRes = R.drawable.ic_paste,
+                            text = stringResource(R.string.paste_button),
+                            container = MaterialTheme.colorScheme.primaryContainer,
+                            content = MaterialTheme.colorScheme.onPrimaryContainer,
+                            onClick = { pasteFromClipboard(context) },
+                        )
                     }
                     Spacer(Modifier.height(10.dp))
                     BasicTextField(
@@ -300,16 +312,31 @@ private fun SetupScreen(state: UiState) {
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            stringResource(R.string.sources_hint),
+                            stringResource(if (usingDefaults) R.string.sources_default_hint else R.string.sources_hint),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
                         if (lineCount > 0) {
+                            Spacer(Modifier.width(8.dp))
                             Text(
                                 stringResource(R.string.sources_count, lineCount),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    if (!usingDefaults && AppState.defaultSourcesText.isNotBlank()) {
+                        TextButton(
+                            onClick = AppState::restoreDefaultSources,
+                            contentPadding = PaddingValues(start = 0.dp, end = 8.dp, top = 0.dp, bottom = 0.dp),
+                        ) {
+                            Icon(painterResource(R.drawable.ic_refresh), contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                stringResource(R.string.restore_defaults),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
                     }

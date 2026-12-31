@@ -4,13 +4,15 @@
     <string name="tagline">proxy health tester</string>
 
     <string name="hero_title">Test your subscriptions in one sweep.</string>
-    <string name="hero_body">Paste subscription URLs or share links, then keep the healthy nodes with their latency and stability.</string>
+    <string name="hero_body">Default sources are already loaded, so you can start right away. Replace or extend them with your own subscription URLs or share links.</string>
 
     <string name="sources_title">Sources</string>
     <string name="sources_label">Subscription URLs or share links</string>
     <string name="sources_placeholder" translatable="false">https://example.com/sub.txt\nvless://...\nsocks5://1.2.3.4:1080</string>
     <string name="paste_button">Paste</string>
     <string name="sources_hint">One URL or share link per line</string>
+    <string name="sources_default_hint">Default sources loaded, edit them freely</string>
+    <string name="restore_defaults">Restore default sources</string>
     <string name="sources_count">%1$d lines</string>
 
     <string name="advanced_settings">Advanced settings</string>

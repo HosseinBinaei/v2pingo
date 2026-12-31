@@ -4,12 +4,14 @@
     <string name="tagline">تستر سلامت پروکسی</string>
 
     <string name="hero_title">کانفیگ‌های اشتراکت را یک‌جا بسنج.</string>
-    <string name="hero_body">آدرس اشتراک یا لینک کانفیگ‌ها را بچسبان؛ نودهای سالم را با تأخیر و پایداری‌شان بردار.</string>
+    <string name="hero_body">منابع پیش‌فرض از قبل آماده‌اند؛ کافی است دکمه را بزنی. می‌توانی آدرس اشتراک‌ها یا لینک‌های خودت را هم اضافه یا جایگزین کنی.</string>
 
     <string name="sources_title">منابع</string>
     <string name="sources_label">آدرس اشتراک‌ها یا لینک‌ها</string>
     <string name="paste_button">چسباندن</string>
     <string name="sources_hint">هر خط یک آدرس یا لینک</string>
+    <string name="sources_default_hint">منابع پیش‌فرض آماده است؛ می‌توانی ویرایششان کنی</string>
+    <string name="restore_defaults">بازگردانی منابع پیش‌فرض</string>
     <string name="sources_count">%1$d خط</string>
 
     <string name="advanced_settings">تنظیمات پیشرفته</string>

@@ -1,9 +1,43 @@
 import java.util.Base64
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Sync the repository's default subscription list (sub-input.txt) into the app
+// as an asset, so the app starts with the same sources as the CLI without a
+// second copy living in the repository.
+abstract class SyncDefaultSubs : DefaultTask() {
+    @get:InputFile
+    abstract val sourceFile: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun sync() {
+        val target = outputDir.get().asFile.resolve("sub-input.txt")
+        target.parentFile.mkdirs()
+        sourceFile.get().asFile.copyTo(target, overwrite = true)
+    }
+}
+
+val syncDefaultSubs = tasks.register<SyncDefaultSubs>("syncDefaultSubs") {
+    sourceFile.set(rootProject.projectDir.parentFile.resolve("sub-input.txt"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(syncDefaultSubs, SyncDefaultSubs::outputDir)
+    }
 }
 
 // Release signing: when the CI provides KEYSTORE_BASE64 (a base64 PKCS12/JKS
