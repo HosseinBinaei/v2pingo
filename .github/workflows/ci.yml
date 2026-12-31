@@ -23,10 +23,10 @@ jobs:
           go-version-file: go.mod
 
       - name: Vet
-        run: go vet -tags "with_quic,with_utls" ./...
+        run: go vet -tags "with_quic,with_utls,with_wireguard,with_gvisor" ./...
 
       - name: Test
-        run: go test -tags "with_quic,with_utls" ./...
+        run: go test -tags "with_quic,with_utls,with_wireguard,with_gvisor" ./...
 
       - name: Build
-        run: go build -tags "with_quic,with_utls" ./cmd/v2pingo
+        run: go build -tags "with_quic,with_utls,with_wireguard,with_gvisor" ./cmd/v2pingo
