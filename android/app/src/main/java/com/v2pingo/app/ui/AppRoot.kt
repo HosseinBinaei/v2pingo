@@ -11,9 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -23,7 +22,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.using
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -126,7 +124,7 @@ fun AppRoot() {
                 fadeIn(animationSpec = tween(220, delayMillis = 40))) togetherWith
                 (slideOutHorizontally(animationSpec = tween(260, easing = FastOutSlowInEasing)) { width -> -direction * width / 10 } +
                     fadeOut(animationSpec = tween(160)))
-        }.using(SizeTransform(clip = false)),
+        },
         label = "screens",
     ) { snapshot ->
         when (snapshot.screen) {
