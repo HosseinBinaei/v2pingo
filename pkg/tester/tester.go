@@ -35,6 +35,9 @@ const (
 	DefaultAttempts = 3
 	// MaxAttempts bounds the probe count per configuration.
 	MaxAttempts = 10
+	// MaxConcurrency is the documented upper bound (and the default) for the
+	// number of configs tested at the same time.
+	MaxConcurrency = 200
 	// DefaultMinSuccessRate is the minimum share of HTTP 2xx probes required
 	// for a node to count as healthy (and therefore be saved). With the default
 	// three probes, 0.5 requires a majority (2/3) so one dropped probe on a
@@ -620,8 +623,8 @@ func RunPool(ctx context.Context, configs []types.ProxyConfig, targetURL string,
 // measured separately over the saved healthy links.
 func RunPoolWithOptions(ctx context.Context, configs []types.ProxyConfig, concurrency int, opts TestOptions, onResult func(types.TestResult)) {
 	opts = opts.normalized()
-	if concurrency <= 0 {
-		concurrency = 200
+	if concurrency <= 0 || concurrency > MaxConcurrency {
+		concurrency = MaxConcurrency
 	}
 
 	jobs := make(chan types.ProxyConfig, len(configs))

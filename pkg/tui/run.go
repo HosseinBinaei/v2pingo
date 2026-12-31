@@ -42,6 +42,10 @@ type Options struct {
 	// form screen renders the line when it arrives; nil disables the check.
 	UpdateChan <-chan string
 
+	// ResumeFile, when set, is the results file of an interrupted run that the
+	// first run of this session resumes; later runs of the session start fresh.
+	ResumeFile string
+
 	// Test-quality settings mirrored from CLI flags. Numeric/duration zero
 	// values fall back to tester defaults when the run starts. SpeedTest is
 	// the explicit switch for offering the optional post-run speed test, and
@@ -142,7 +146,13 @@ func startTests(prog *tea.Program, cfg FormConfig, opts Options, rawLinks []stri
 			prog.Send(DoneMsg{Notice: "no configs of the selected types", Elapsed: time.Since(start)})
 			return
 		}
-		resultsFile := runner.DefaultResultsFile()
+		// opts is a per-run copy: consuming ResumeFile here keeps later runs of
+		// the same TUI session on fresh results files.
+		resultsFile := opts.ResumeFile
+		opts.ResumeFile = ""
+		if resultsFile == "" {
+			resultsFile = runner.DefaultResultsFile()
+		}
 		checkpointFile := resultsFile + ".checkpoint"
 		detailsFile := resultsFile + ".details.md"
 		prog.Send(TotalMsg{Total: len(filtered)})

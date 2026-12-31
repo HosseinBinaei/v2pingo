@@ -276,6 +276,7 @@ func TestTestProxyWireGuardEndpoint(t *testing.T) {
 		"not found in box",
 		"unknown endpoint type",
 		"missing endpoint registry",
+		"not included in this build",
 	} {
 		if strings.Contains(res.Error.Error(), configError) {
 			t.Errorf("unexpected endpoint configuration error: %v", res.Error)

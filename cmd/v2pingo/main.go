@@ -65,6 +65,7 @@ func main() {
 	cacheFlag := flag.Bool("cache", true, "Ask whether to reuse the cached subscription files (false disables the cache)")
 	cacheDirFlag := flag.String("cache-dir", subscription.DefaultCacheDir, "Directory that keeps the fetched subscription files")
 	typesFlag := flag.String("types", "", "Only test these config types (comma-separated: vmess, vless, trojan, ss, socks, hysteria2, wireguard; empty = all)")
+	resumeFlag := flag.String("resume", "", "Resume an interrupted run from this results file (reuses its checkpoint)")
 	versionFlag := flag.Bool("version", false, "Print the version and exit")
 
 	flag.Parse()
@@ -74,7 +75,15 @@ func main() {
 		return
 	}
 
-	if err := validateTestFlags(*attemptsFlag, *minSuccessRateFlag, *speedTimeoutFlag, *speedDownBytesFlag, *speedUpBytesFlag); err != nil {
+	if err := validateTestFlags(*concurrencyFlag, *attemptsFlag, *minSuccessRateFlag, *speedTimeoutFlag, *speedDownBytesFlag, *speedUpBytesFlag); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Resolve (and validate) the output paths once so both run modes agree on
+	// the results file, whether it is fresh or resumed.
+	resultsFile, checkpointFile, err := resolveResultsFiles(*resumeFlag)
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
@@ -112,6 +121,7 @@ func main() {
 			SpeedUpURL:         *speedUpURLFlag,
 			SpeedDownloadBytes: *speedDownBytesFlag,
 			SpeedUploadBytes:   *speedUpBytesFlag,
+			ResumeFile:         *resumeFlag,
 		}); err != nil {
 			fmt.Fprintf(os.Stderr, "TUI error: %v\n", err)
 			os.Exit(1)
@@ -180,8 +190,6 @@ func main() {
 	defer rootCancel()
 
 	rep := reporter.NewReporter(len(rawLinks), verboseFlag)
-	resultsFile := runner.DefaultResultsFile()
-	checkpointFile := resultsFile + ".checkpoint"
 
 	startTime := time.Now()
 	detailsFile := resultsFile + ".details.md"
@@ -216,9 +224,28 @@ func main() {
 	}
 }
 
-// validateTestFlags rejects invalid multi-probe and speed-test settings before
-// any fetch or test work starts.
-func validateTestFlags(attempts int, minSuccessRate float64, speedTimeout time.Duration, downBytes, upBytes int64) error {
+// resolveResultsFiles returns the results file and its sidecar checkpoint path
+// for a run. A non-empty resume path reuses that existing results file so the
+// run continues from its checkpoint; otherwise a fresh timestamped results file
+// is created.
+func resolveResultsFiles(resume string) (resultsFile, checkpointFile string, err error) {
+	if resume == "" {
+		resultsFile = runner.DefaultResultsFile()
+	} else {
+		if _, statErr := os.Stat(resume); statErr != nil {
+			return "", "", fmt.Errorf("resume results file %s: %w", resume, statErr)
+		}
+		resultsFile = resume
+	}
+	return resultsFile, resultsFile + ".checkpoint", nil
+}
+
+// validateTestFlags rejects invalid concurrency, multi-probe and speed-test
+// settings before any fetch or test work starts.
+func validateTestFlags(concurrency, attempts int, minSuccessRate float64, speedTimeout time.Duration, downBytes, upBytes int64) error {
+	if concurrency < 1 || concurrency > tester.MaxConcurrency {
+		return fmt.Errorf("concurrency must be between 1 and %d", tester.MaxConcurrency)
+	}
 	if attempts < 1 || attempts > tester.MaxAttempts {
 		return fmt.Errorf("attempts must be between 1 and %d", tester.MaxAttempts)
 	}
@@ -314,7 +341,7 @@ func promptPasteUpload(reader *bufio.Reader, path, endpoint string) {
 func promptPasteFile(reader *bufio.Reader, path, endpoint string) {
 	// The reader is shared with every other question so no buffered line is lost
 	// between the initial prompt and a retry prompt.
-	if !askYesNo(reader, paste.Prompt) {
+	if !askYesNo(reader, paste.PromptFor(endpoint)) {
 		fmt.Println("Skipped paste upload.")
 		return
 	}

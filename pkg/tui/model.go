@@ -1464,7 +1464,7 @@ func (m Model) shareLines() []string {
 		lines = append(lines, errStyle.Render("✖ "+m.pasteErr))
 		lines = append(lines, "", warnStyle.Render(paste.RetryPrompt)+dimStyle.Render("(y = retry · any other key = give up · q = quit)"))
 	case m.pastePrompt:
-		lines = append(lines, valueStyle.Render(paste.Prompt)+dimStyle.Render("(y = upload · any other key = skip · q = quit)"))
+		lines = append(lines, valueStyle.Render(paste.PromptFor(m.opts.PasteEndpoint))+dimStyle.Render("(y = upload · any other key = skip · q = quit)"))
 	case m.pasteLink != "":
 		lines = append(lines, okStyle.Render("✔ paste link: ")+valueStyle.Render(m.pasteLink))
 	default:

@@ -191,8 +191,9 @@ subscription list [`sub-input.txt`](sub-input.txt) is also attached to the relea
 file, so you can read or update it without unpacking an archive.
 
 Download the archive for your platform, extract it and run the `v2pingo` binary — no runtime
-dependencies are needed (the binaries are fully static). Release builds include the `with_quic`
-and `with_utls` tags, so Hysteria2 (QUIC) and VLESS/Trojan Reality (uTLS) work out of the box.
+dependencies are needed (the binaries are fully static). Release builds include the `with_quic`,
+`with_utls`, `with_wireguard` and `with_gvisor` tags, so Hysteria2 (QUIC), VLESS/Trojan Reality
+(uTLS) and WireGuard work out of the box.
 Because `sub-input.txt` sits beside the binary after extraction, the default subscriptions are
 picked up automatically.
 
@@ -219,7 +220,7 @@ git push origin v1.0.0
 ```powershell
 git clone https://github.com/HosseinBinaei/v2pingo.git
 cd v2pingo
-go build -tags "with_quic,with_utls" -o v2pingo.exe ./cmd/v2pingo
+go build -tags "with_quic,with_utls,with_wireguard,with_gvisor" -o v2pingo.exe ./cmd/v2pingo
 ```
 
 3. Run it:
@@ -257,7 +258,7 @@ export PATH=$PATH:/usr/local/go/bin
 ```bash
 git clone https://github.com/HosseinBinaei/v2pingo.git
 cd v2pingo
-go build -tags "with_quic,with_utls" -o v2pingo ./cmd/v2pingo
+go build -tags "with_quic,with_utls,with_wireguard,with_gvisor" -o v2pingo ./cmd/v2pingo
 ```
 
 3. Run it:
@@ -280,7 +281,7 @@ brew install go
 ```bash
 git clone https://github.com/HosseinBinaei/v2pingo.git
 cd v2pingo
-go build -tags "with_quic,with_utls" -o v2pingo ./cmd/v2pingo
+go build -tags "with_quic,with_utls,with_wireguard,with_gvisor" -o v2pingo ./cmd/v2pingo
 ```
 
 3. Run it:
@@ -310,38 +311,39 @@ Bash / macOS / Linux:
 
 ```bash
 # Windows executable from Linux/macOS
-GOOS=windows GOARCH=amd64 go build -tags "with_quic,with_utls" -o v2pingo.exe ./cmd/v2pingo
+GOOS=windows GOARCH=amd64 go build -tags "with_quic,with_utls,with_wireguard,with_gvisor" -o v2pingo.exe ./cmd/v2pingo
 
 # Linux ARM64 (e.g. Raspberry Pi / ARM server)
-GOOS=linux GOARCH=arm64 go build -tags "with_quic,with_utls" -o v2pingo-arm64 ./cmd/v2pingo
+GOOS=linux GOARCH=arm64 go build -tags "with_quic,with_utls,with_wireguard,with_gvisor" -o v2pingo-arm64 ./cmd/v2pingo
 
 # macOS Apple Silicon
-GOOS=darwin GOARCH=arm64 go build -tags "with_quic,with_utls" -o v2pingo-darwin-arm64 ./cmd/v2pingo
+GOOS=darwin GOARCH=arm64 go build -tags "with_quic,with_utls,with_wireguard,with_gvisor" -o v2pingo-darwin-arm64 ./cmd/v2pingo
 ```
 
 PowerShell (Windows):
 
 ```powershell
 # Linux executable from Windows
-$env:GOOS="linux"; $env:GOARCH="amd64"; go build -tags "with_quic,with_utls" -o v2pingo ./cmd/v2pingo
+$env:GOOS="linux"; $env:GOARCH="amd64"; go build -tags "with_quic,with_utls,with_wireguard,with_gvisor" -o v2pingo ./cmd/v2pingo
 
 # Build every desktop target at once
 $env:CGO_ENABLED="0"
 foreach ($t in @(@("windows","amd64"),@("linux","amd64"),@("linux","arm64"),@("darwin","arm64"))) {
   $env:GOOS=$t[0]; $env:GOARCH=$t[1]
   $ext = if ($t[0] -eq "windows") { ".exe" } else { "" }
-  go build -tags "with_quic,with_utls" -o "v2pingo-$($t[0])-$($t[1])$ext" ./cmd/v2pingo
+  go build -tags "with_quic,with_utls,with_wireguard,with_gvisor" -o "v2pingo-$($t[0])-$($t[1])$ext" ./cmd/v2pingo
 }
 ```
 
 ### Build from source (any OS)
 
-All source builds must include the `with_quic` and `with_utls` tags, otherwise sing-box
-disables Hysteria2 (QUIC) and VLESS/Trojan Reality (uTLS) at runtime and those configs show
-up as `core-error`. Use `go install` to place the binary in your `GOBIN` (`$HOME/go/bin` by default):
+All source builds must include the `with_quic`, `with_utls`, `with_wireguard` and `with_gvisor`
+tags, otherwise sing-box disables Hysteria2 (QUIC), VLESS/Trojan Reality (uTLS) and WireGuard
+(gVisor) at runtime and those configs show up as `core-error`. Use `go install` to place the
+binary in your `GOBIN` (`$HOME/go/bin` by default):
 
 ```bash
-go install -tags "with_quic,with_utls" ./cmd/v2pingo
+go install -tags "with_quic,with_utls,with_wireguard,with_gvisor" ./cmd/v2pingo
 ```
 
 ---
@@ -412,7 +414,7 @@ Once the results file is saved, `v2pingo` asks before publishing anything:
 
 ```text
 Saved 42 HTTP 2xx configuration(s) to results/results_20261009_183039.md
-Upload the saved results to a paste service and get a shareable link? [y/N]: y
+Upload results to paste.rs (fallback: paste.c-net.org, dpaste.org)? [y/N]: y
 Paste link: https://paste.rs/AbCdE
 ```
 
@@ -620,6 +622,7 @@ Refresh subscriptions from their source links? [y/N]:
 | `-cache` | `bool` | `true` | Ask whether to reuse the cached subscription files; `false` disables the cache and always downloads fresh copies. |
 | `-cache-dir` | `string` | `cache` | Directory that keeps the fetched subscription files. |
 | `-types` | `string` | *(empty)* | Comma-separated config types to test (`vmess`, `vless`, `trojan`, `shadowsocks`/`ss`, `socks`/`socks5`, `hysteria2`/`hy2`, `wireguard`/`wg`). Empty tests everything and asks on the TUI type-filter screen; a value skips that screen and filters right after the fetch. |
+| `-resume` | `string` | *(empty)* | Path to the results file of an interrupted run; reuses that file and its `.checkpoint` so finished batches are not tested again (the file must exist). |
 | `-v`, `-verbose` | `bool` | `false` | Enable verbose output (prints failed tests). |
 | `-version` | — | — | Print the version (`dev` for plain `go build` outputs, the release tag for release binaries) and exit. |
 | `-paste` | `bool` | `true` | Ask whether to upload the saved results file to the paste service (`false` never asks). |
@@ -705,8 +708,11 @@ Change it with `-batch <N>`:
 - Only one batch of parsed configs lives in memory at a time.
 - Each batch's healthy links are appended incrementally to
   `results/results_YYYYMMDD_HHMMSS.md`.
-- A sidecar checkpoint file (`results_...md.checkpoint`) records completed batches so an
-  interrupted run (`Ctrl+C`) can resume without re-testing finished batches.
+- A sidecar checkpoint file (`results_...md.checkpoint`) records completed batches. To continue an
+  interrupted run (`Ctrl+C`), rerun with the same subscription inputs plus
+  `-resume results/results_YYYYMMDD_HHMMSS.md`: finished batches are skipped and the remaining
+  ones are appended to the same results file. Only completed batches are saved — a batch that
+  was interrupted mid-way is tested again in full on resume.
 - A sidecar detailed report (`results_...md.details.md`) records every result's probes,
   latency percentiles/TTFB/jitter, throughput and error text — already sanitized, with no
   share links or credentials.
@@ -719,8 +725,8 @@ Change it with `-batch <N>`:
 ### Live testing output
 
 ```text
-[✓ SUCCESS] [#14] [vless] 104.21.58.12:443 - 182ms (HTTP 200) [3/3 probes (100%), p95 280ms, jitter 35ms; DL 12.40 Mbps; UP 1.80 Mbps]
-[✓ SUCCESS] [#28] [trojan] sg.proxy-node.net:443 - 245ms (HTTP 200) [3/3 probes (100%), p95 310ms, jitter 40ms; DL 8.20 Mbps; UP 0.95 Mbps]
+[✓ SUCCESS] [#14] [vless] 104.21.58.12:443 - 182ms (HTTP 200) [3/3 probes (100%), p95 280ms, jitter 35ms]
+[✓ SUCCESS] [#28] [trojan] sg.proxy-node.net:443 - 245ms (HTTP 200) [3/3 probes (100%), p95 310ms, jitter 40ms]
 [✓ SUCCESS] [#35] [vmess] us-east.server.org:80 - 310ms (HTTP 204) [3/3 probes (100%), p95 390ms, jitter 50ms]
 ```
 
@@ -758,7 +764,7 @@ Detailed report: results/results_20261009_183039.md.details.md
 
 ```text
 Saved 42 HTTP 2xx configuration(s) to results/results_20261009_183039.md
-Upload the saved results to a paste service and get a shareable link? [y/N]: y
+Upload results to paste.rs (fallback: paste.c-net.org, dpaste.org)? [y/N]: y
 Paste link: https://paste.rs/AbCdE
 ```
 
@@ -796,7 +802,7 @@ Run the full Go unit and integration test suite with the same build tags used by
 release builds:
 
 ```bash
-go test -tags "with_quic,with_utls" ./...
+go test -tags "with_quic,with_utls,with_wireguard,with_gvisor" ./...
 ```
 
 Parser/subscription/reporter/paste unit tests run in a few seconds. The `cmd/v2pingo`
@@ -804,8 +810,8 @@ integration tests build a temporary binary and spin up local mock servers (inclu
 SOCKS5 server), so give them a generous timeout on first run:
 
 ```bash
-go test -tags "with_quic,with_utls" -timeout 120s ./cmd/v2pingo/ -v
-go vet -tags "with_quic,with_utls" ./...
+go test -tags "with_quic,with_utls,with_wireguard,with_gvisor" -timeout 120s ./cmd/v2pingo/ -v
+go vet -tags "with_quic,with_utls,with_wireguard,with_gvisor" ./...
 ```
 
 ---
@@ -856,8 +862,8 @@ sub-input.txt (one URL per line) + custom -sub URLs
 Issues and pull requests are welcome:
 
 1. Fork the repo and create a feature branch.
-2. Run `go vet -tags "with_quic,with_utls" ./...` and
-   `go test -tags "with_quic,with_utls" -timeout 120s ./...` (integration tests need the longer
+2. Run `go vet -tags "with_quic,with_utls,with_wireguard,with_gvisor" ./...` and
+   `go test -tags "with_quic,with_utls,with_wireguard,with_gvisor" -timeout 120s ./...` (integration tests need the longer
    timeout).
 3. Keep `sub-input.txt` edits minimal and explain why a source was added or removed.
 4. Do not commit `v2pingo.exe`, `cache/`, `results/`, `type-of-results/` or local subscription
@@ -876,4 +882,6 @@ responsible for complying with local laws and the terms of the networks they tes
 
 ## License
 
-MIT License — see [LICENSE](LICENSE).
+GNU General Public License v3.0 or later (GPL-3.0-or-later) — see [LICENSE](LICENSE). The
+project links [sing-box](https://github.com/SagerNet/sing-box), which is licensed under
+GPL-3.0-or-later, so the combined work is distributed under the same license.

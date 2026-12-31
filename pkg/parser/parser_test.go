@@ -150,6 +150,59 @@ func TestParseVMess(t *testing.T) {
 	}
 }
 
+func TestParseVMessCipher(t *testing.T) {
+	tests := []struct {
+		name string
+		scy  string
+		want string
+	}{
+		{name: "missing cipher defaults to auto", scy: "", want: "auto"},
+		{name: "explicit cipher is kept", scy: "aes-128-gcm", want: "aes-128-gcm"},
+		{name: "chacha20 cipher is kept", scy: "CHACHA20-POLY1305", want: "chacha20-poly1305"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			vmessMap := map[string]any{
+				"v":    "2",
+				"add":  "1.2.3.4",
+				"port": 443,
+				"id":   "12345678-1234-1234-1234-123456789012",
+				"net":  "tcp",
+				"scy":  tt.scy,
+			}
+			data, _ := json.Marshal(vmessMap)
+			cfg, err := parser.ParseAndConvert("vmess://"+base64.StdEncoding.EncodeToString(data), 1)
+			if err != nil {
+				t.Fatalf("ParseAndConvert VMess error: %v", err)
+			}
+			vmessOpt, ok := cfg.Options.Options.(*option.VMessOutboundOptions)
+			if !ok {
+				t.Fatalf("expected *option.VMessOutboundOptions, got %T", cfg.Options.Options)
+			}
+			if vmessOpt.Security != tt.want {
+				t.Errorf("Security = %q, want %q", vmessOpt.Security, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseVMessRejectsOutOfRangePort(t *testing.T) {
+	ports := []any{70000, 65536, 0, -1, "70000", "0", 443.5}
+	for _, port := range ports {
+		vmessMap := map[string]any{
+			"v":    "2",
+			"add":  "1.2.3.4",
+			"port": port,
+			"id":   "12345678-1234-1234-1234-123456789012",
+			"net":  "tcp",
+		}
+		data, _ := json.Marshal(vmessMap)
+		if _, err := parser.ParseAndConvert("vmess://"+base64.StdEncoding.EncodeToString(data), 1); err == nil {
+			t.Errorf("expected error for VMess port %v, got nil", port)
+		}
+	}
+}
+
 func TestParseTrojan(t *testing.T) {
 	raw := "trojan://mysecretpassword@trojan.example.com:443?security=tls&sni=trojan.example.com&type=ws&path=/trojan-ws#Trojan-WS"
 
@@ -274,8 +327,10 @@ func TestParseErrors(t *testing.T) {
 		"",
 		"http://google.com",
 		"vless://invalid-url",
+		"vless://12345678-1234-1234-1234-123456789012@1.2.3.4:0?security=none",
 		"vmess://invalid-base64-json!!!",
 		"trojan://no-host",
+		"trojan://password@1.2.3.4:0?security=tls",
 		"ss://invalid-user-info",
 	}
 
@@ -727,6 +782,7 @@ func TestParseErrorsNewProtocols(t *testing.T) {
 		"socks://1.2.3.4",
 		"hysteria2://1.2.3.4:443",
 		"hysteria2://secret@1.2.3.4:443?obfs=unknown&obfs-password=x",
+		"hysteria2://secret@1.2.3.4:443?pinSHA256=not-a-valid-hash",
 		"hysteria2://secret@1.2.3.4:0",
 		"wireguard://privatekey@1.2.3.4:51820?publickey=publickey",
 		"wireguard://privatekey@1.2.3.4:51820?address=10.0.0.2/32",

@@ -39,6 +39,9 @@ func parseVLESS(rawLink string, index int) (*types.ProxyConfig, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid port %q in VLESS URL: %w", portStr, err)
 	}
+	if portNum == 0 {
+		return nil, fmt.Errorf("invalid port %q in VLESS URL", portStr)
+	}
 	port := uint16(portNum)
 
 	q := u.Query()

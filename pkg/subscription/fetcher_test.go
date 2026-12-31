@@ -422,6 +422,32 @@ func TestFetchSubscriptions(t *testing.T) {
 	})
 }
 
+// A subscription payload larger than maxSubscriptionBytes is rejected with a
+// warning instead of being buffered into memory and cached.
+func TestFetchSubscriptionsRejectsOversizedPayload(t *testing.T) {
+	oversized := bytes.Repeat([]byte("a"), maxSubscriptionBytes+1)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(oversized)
+	}))
+	defer ts.Close()
+
+	cacheDir := t.TempDir()
+	var warnings []string
+	links := FetchSubscriptionsWithWarn(context.Background(), []string{ts.URL}, ts.Client(), cacheDir, FetchNetwork, func(format string, args ...any) {
+		warnings = append(warnings, fmt.Sprintf(format, args...))
+	})
+	if len(links) != 0 {
+		t.Fatalf("expected no links from an oversized payload, got %d", len(links))
+	}
+	if !strings.Contains(strings.Join(warnings, "\n"), "exceeds") {
+		t.Fatalf("expected an oversized-payload warning, got %v", warnings)
+	}
+	if stats := InspectCache(cacheDir); stats.Files != 0 {
+		t.Fatalf("oversized payload must not be cached, got %d file(s)", stats.Files)
+	}
+}
+
 func TestFetchSubscriptionsWithWarnRoutesWarningsToCallback(t *testing.T) {
 	tsOK := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

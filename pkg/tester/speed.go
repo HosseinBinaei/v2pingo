@@ -248,8 +248,8 @@ func RunSpeedPool(ctx context.Context, configs []types.ProxyConfig, concurrency 
 		return
 	}
 	opts := rawOpts.normalized()
-	if concurrency <= 0 {
-		concurrency = 200
+	if concurrency <= 0 || concurrency > MaxConcurrency {
+		concurrency = MaxConcurrency
 	}
 	workerCount := concurrency
 	if workerCount > len(configs) {
