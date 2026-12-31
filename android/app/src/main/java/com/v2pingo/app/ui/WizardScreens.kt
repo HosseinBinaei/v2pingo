@@ -78,7 +78,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @Composable
-private fun AppScaffold(
+internal fun AppScaffold(
     bottomBar: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
@@ -94,7 +94,7 @@ private fun AppScaffold(
 // FloatingBottomBar lifts the primary action above the list with a soft
 // shadow; it is the only elevated surface in the app.
 @Composable
-private fun FloatingBottomBar(content: @Composable RowScope.() -> Unit) {
+internal fun FloatingBottomBar(content: @Composable RowScope.() -> Unit) {
     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
         Surface(
             shape = RoundedCornerShape(22.dp),
@@ -178,6 +178,11 @@ internal fun AddConfigSheet(
             Text(
                 stringResource(R.string.add_config_body),
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                stringResource(R.string.add_config_excluded_hint),
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Surface(

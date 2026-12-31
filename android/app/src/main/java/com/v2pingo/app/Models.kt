@@ -62,6 +62,13 @@ data class HealthyResult(
         }
 }
 
+// WireGuard and Hysteria2 are hidden from the app completely: the Go core
+// filters their links out before Preview/Start, and this guard keeps older
+// saved results of those types from ever appearing in the server list.
+private val HIDDEN_PROTOCOLS = setOf("wireguard", "hysteria2", "wg", "hy2")
+
+fun isHiddenProtocol(protocol: String): Boolean = protocol.trim().lowercase() in HIDDEN_PROTOCOLS
+
 fun HealthyResult.toTunnelNode(): TunnelNode = TunnelNode(
     name = displayName,
     protocol = protocol,
@@ -144,6 +151,7 @@ object JsonParsing {
         val out = mutableListOf<HealthyResult>()
         for (i in 0 until items.length()) {
             val item = items.optJSONObject(i) ?: continue
+            if (isHiddenProtocol(item.optString("protocol"))) continue
             out.add(parseResult(item))
         }
         return out
@@ -231,6 +239,7 @@ object JsonParsing {
             val results = mutableListOf<HealthyResult>()
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
+                if (isHiddenProtocol(item.optString("protocol"))) continue
                 results.add(parseResult(item))
             }
             val p = json.optJSONObject("progress") ?: JSONObject()

@@ -78,11 +78,12 @@
     <string name="default_off_hint">Default sources are off; only your own links are scanned.</string>
     <string name="add_config_title">Add new config</string>
     <string name="add_config_body">Enter subscription URLs or config links, one per line. They are added to the default sources.</string>
+    <string name="add_config_excluded_hint">This version scans VMess, VLESS, Trojan, Shadowsocks and SOCKS. WireGuard and Hysteria2 links are ignored.</string>
     <string name="add_config_placeholder" translatable="false">https://example.com/sub.txt\nvless://...\nsocks5://1.2.3.4:1080</string>
     <string name="add_config_save">Save and scan</string>
     <string name="clear_button">Clear</string>
     <string name="include_defaults_label">Default sources</string>
-    <string name="include_defaults_hint">The app's bundled sources are fetched automatically</string>
+    <string name="include_defaults_hint">The bundled default sources are fetched automatically</string>
     <string name="crash_notice">The last run stopped with an error: %1$s</string>
 
     <string name="paste_button">Paste</string>

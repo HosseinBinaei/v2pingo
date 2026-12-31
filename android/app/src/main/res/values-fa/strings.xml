@@ -78,6 +78,7 @@
     <string name="default_off_hint">منابع پیش‌فرض خاموش است؛ فقط لینک‌های شخصی اسکن می‌شوند.</string>
     <string name="add_config_title">افزودن کانفیگ جدید</string>
     <string name="add_config_body">لینک سابسکریپشن یا کانفیگ‌ها را وارد کن؛ هر خط یک لینک. این موارد به منابع پیش‌فرض اضافه می‌شوند.</string>
+    <string name="add_config_excluded_hint">در این نسخه VMess، VLESS، Trojan، Shadowsocks و SOCKS اسکن می‌شوند؛ لینک‌های WireGuard و Hysteria2 نادیده گرفته می‌شوند.</string>
     <string name="add_config_save">ذخیره و اسکن</string>
     <string name="clear_button">پاک‌کردن</string>
     <string name="include_defaults_label">منابع پیش‌فرض</string>

@@ -383,7 +383,7 @@ func (s *Session) fetch(ctx context.Context, mode subscription.FetchMode, warn f
 	links := make([]string, 0, len(fetched)+len(s.cfg.RawLinks))
 	links = append(links, fetched...)
 	links = append(links, s.cfg.RawLinks...)
-	return links
+	return filterAppLinks(links)
 }
 
 // parseTypes turns the types JSON into canonical type names. Empty, null or a
