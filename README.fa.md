@@ -667,6 +667,28 @@ Refresh subscriptions from their source links? [y/N]:
 
 ---
 
+## اپ اندروید
+
+پوشهٔ `android/` یک اپ Kotlin/Compose است که همین هستهٔ Go را در خود دارد: منابع را دریافت
+می‌کند، انتخاب نوع کانفیگ را نشان می‌دهد، پیشرفت زنده را نمایش می‌دهد و نودهای سالم را با
+تأخیرشان فهرست می‌کند تا کپی یا به‌صورت فایل اشتراک‌گذاری شوند. رابط کاربری روشن/تیره، سازگار با
+RTL و به فارسی و انگلیسی است. هستهٔ Go از طریق پکیج `mobile/` که با gomobile قابل bind است در
+اختیار اپ قرار می‌گیرد و به‌صورت JSON پاسخ می‌دهد.
+
+اپ کاملاً روی GitHub Actions ساخته می‌شود (نه Android SDK لازم است نه Android Studio):
+[`.github/workflows/android.yml`](.github/workflows/android.yml) پکیج `mobile/` را با gomobile
+به AAR و سپس با Gradle به APK تبدیل می‌کند و آن را به‌عنوان artifact با نام
+`v2pingo-android-apk` بارگذاری می‌کند (Actions → اجرای workflow → Artifacts، یا
+`gh run download -n v2pingo-android-apk`). APK را روی گوشی اندروید ۷ به بالا با پردازندهٔ
+arm64 نصب کنید.
+
+امضا: اگر مخزن سکرت‌های `KEYSTORE_BASE64`، `KEYSTORE_PASSWORD`، `KEY_ALIAS` و `KEY_PASSWORD` را
+داشته باشد، APK ریلیز با همان keystore امضا می‌شود تا بیلدهای جدید روی نسخهٔ قبلی نصب شوند؛
+بدون آن‌ها بیلد با کلید debug امضا می‌شود. این نسخهٔ اولیه فقط تست سلامت را اجرا می‌کند و فقط
+`arm64-v8a` را می‌سازد.
+
+---
+
 ## اندازهٔ بچ، اجرای دسته‌ای و ادامهٔ کار
 
 ### بچ (Batch) چیست؟

@@ -675,6 +675,27 @@ Force non-interactive CLI mode (CI, scripts, piping) with:
 
 ---
 
+## Android app
+
+The `android/` folder holds a Kotlin/Compose app that wraps the same Go core. It fetches the
+sources, lets you pick the config types, shows live progress and lists the healthy nodes with
+their latency, ready to copy or share as a file. The UI is light/dark, RTL-aware and localized in
+Persian and English. The Go core is exposed to the app through the gomobile-bindable `mobile/`
+package, which returns JSON snapshots that the app polls.
+
+The app is built entirely on GitHub Actions (no Android SDK or Android Studio is needed locally):
+[`.github/workflows/android.yml`](.github/workflows/android.yml) builds `mobile/` into an AAR with
+gomobile, compiles the APK with Gradle and uploads it as the `v2pingo-android-apk` artifact
+(Actions → run → Artifacts, or `gh run download -n v2pingo-android-apk`). Install the APK on an
+arm64 Android 7.0+ phone.
+
+Signing: when the repository has the `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and
+`KEY_PASSWORD` secrets, the release APK is signed with that keystore so new builds install over
+old ones; without them the build falls back to the debug key. The MVP runs health tests only and
+builds `arm64-v8a` only.
+
+---
+
 ## Batch Size, Batched Runs & Resume
 
 ### What is a batch?
