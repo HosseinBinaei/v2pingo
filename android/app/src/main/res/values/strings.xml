@@ -3,19 +3,20 @@
     <string name="app_name" translatable="false">v2pingo</string>
     <string name="tagline">proxy health tester</string>
 
-    <string name="hero_title">Test your subscriptions in one sweep.</string>
-    <string name="hero_body">Default sources are already loaded, so you can start right away. Replace or extend them with your own subscription URLs or share links.</string>
+    <string name="hero_title">Find the nodes that actually work.</string>
+    <string name="hero_body">Load the bundled configs or paste your own subscriptions, then keep the healthy nodes with their latency and stability.</string>
 
     <string name="sources_title">Sources</string>
     <string name="sources_label">Subscription URLs or share links</string>
     <string name="sources_placeholder" translatable="false">https://example.com/sub.txt\nvless://...\nsocks5://1.2.3.4:1080</string>
     <string name="paste_button">Paste</string>
+    <string name="default_configs">Default configs</string>
     <string name="sources_hint">One URL or share link per line</string>
-    <string name="sources_default_hint">Default sources loaded, edit them freely</string>
-    <string name="restore_defaults">Restore default sources</string>
     <string name="sources_count">%1$d lines</string>
 
-    <string name="advanced_settings">Advanced settings</string>
+    <string name="advanced_settings">Test settings</string>
+    <string name="settings_title">Test settings</string>
+    <string name="settings_done">Done</string>
     <string name="target_label">Test URL</string>
     <string name="concurrency_label">Concurrency</string>
     <string name="timeout_label">Timeout (s)</string>
@@ -28,7 +29,6 @@
     <string name="preview_loading">Fetching sources…</string>
     <string name="privacy_note">Results stay on this phone. Nothing is uploaded to paste services.</string>
 
-    <string name="step_of">Step %1$d of %2$d</string>
     <string name="types_screen_title">Choose config types</string>
     <string name="types_found_suffix">links found in your sources</string>
     <string name="select_hint">Pick the types you want to test.</string>
@@ -66,20 +66,23 @@
     <string name="elapsed_label">Elapsed</string>
 
     <string name="results_title">Test results</string>
+    <string name="results_subtitle">Healthy nodes, ranked by latency</string>
     <string name="healthy_nodes_unit">healthy nodes</string>
+    <string name="best_latency">Fastest · %1$d ms</string>
     <string name="breakdown_line">%1$d tested · %2$d failed · %3$d flaky · %4$d unreachable</string>
     <string name="run_canceled_note">The test was canceled; healthy links found before the cancel were kept.</string>
     <string name="run_error_prefix">Run failed: %1$s</string>
     <string name="no_healthy_title">No healthy node was found.</string>
     <string name="no_healthy_body">Try a different test URL or success threshold and run again.</string>
     <string name="results_list_title">Healthy nodes</string>
-    <string name="copy_links">Copy healthy links</string>
+    <string name="copy_links">Copy links</string>
     <string name="share_file">Share</string>
     <string name="share_links">Share healthy links</string>
     <string name="new_run">New test</string>
     <string name="copied_links">Healthy links copied</string>
 
     <string name="tunnel_connect">Connect</string>
+    <string name="tunnel_connect_desc">Connect to %1$s</string>
     <string name="tunnel_connect_best">Connect to best node</string>
     <string name="tunnel_connecting">Connecting…</string>
     <string name="tunnel_connected">Connected</string>

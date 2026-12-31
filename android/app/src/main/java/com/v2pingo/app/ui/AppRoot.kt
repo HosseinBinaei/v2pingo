@@ -12,19 +12,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,27 +34,30 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -63,6 +65,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -74,10 +77,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -98,6 +104,9 @@ import com.v2pingo.app.Screen
 import com.v2pingo.app.TunnelController
 import com.v2pingo.app.TunnelStatus
 import com.v2pingo.app.UiState
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun AppRoot() {
@@ -126,9 +135,9 @@ fun AppRoot() {
         transitionSpec = {
             val forward = targetState.screen.ordinal > initialState.screen.ordinal
             val direction = if (forward) 1 else -1
-            (slideInHorizontally(animationSpec = tween(300, easing = FastOutSlowInEasing)) { width -> direction * width / 7 } +
-                fadeIn(animationSpec = tween(220, delayMillis = 40))) togetherWith
-                (slideOutHorizontally(animationSpec = tween(260, easing = FastOutSlowInEasing)) { width -> -direction * width / 10 } +
+            (slideInHorizontally(animationSpec = tween(320, easing = FastOutSlowInEasing)) { width -> direction * width / 6 } +
+                fadeIn(animationSpec = tween(240, delayMillis = 40))) togetherWith
+                (slideOutHorizontally(animationSpec = tween(260, easing = FastOutSlowInEasing)) { width -> -direction * width / 12 } +
                     fadeOut(animationSpec = tween(160)))
         },
         label = "screens",
@@ -156,15 +165,25 @@ private fun AppScaffold(
     )
 }
 
+// FloatingBottomBar lifts the primary action above the list with a soft
+// shadow; it is the only elevated surface in the app.
 @Composable
-private fun BottomBar(content: @Composable RowScope.() -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.background) {
-        Row(
-            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            content = content,
-        )
+private fun FloatingBottomBar(content: @Composable RowScope.() -> Unit) {
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, appColors.hairline),
+            shadowElevation = 6.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = content,
+            )
+        }
     }
 }
 
@@ -189,31 +208,6 @@ private fun AppField(
     )
 }
 
-@Composable
-private fun SourceChip(iconRes: Int, text: String, container: Color, content: Color, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
-    Surface(
-        shape = shape,
-        color = container,
-        contentColor = content,
-        modifier = Modifier.height(48.dp).clip(shape).clickable(role = Role.Button, onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(painterResource(iconRes), contentDescription = null, modifier = Modifier.size(15.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
 private fun pasteFromClipboard(context: Context) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val text = clipboard.primaryClip
@@ -225,14 +219,48 @@ private fun pasteFromClipboard(context: Context) {
     if (text.isNotBlank()) AppState.appendSources(text)
 }
 
+// ActionChip is the tonal button used inside the sources card ("Default
+// configs" and "Paste").
+@Composable
+private fun ActionChip(
+    iconRes: Int,
+    text: String,
+    container: Color,
+    content: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Surface(
+        shape = shape,
+        color = container,
+        contentColor = content,
+        modifier = modifier.height(48.dp).clip(shape).clickable(role = Role.Button, onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(iconRes), contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 @Composable
 private fun SetupScreen(state: UiState) {
-    var showAdvanced by rememberSaveable { mutableStateOf(false) }
-    val chevronRotation by animateFloatAsState(if (showAdvanced) 180f else 0f, label = "chevron")
+    var showSettings by rememberSaveable { mutableStateOf(false) }
     val lineCount = remember(state.sourcesText) { state.sourcesText.lines().count { it.isNotBlank() } }
-    val usingDefaults = AppState.defaultSourcesText.isNotBlank() &&
-        state.sourcesText.trim() == AppState.defaultSourcesText.trim()
     val context = LocalContext.current
+    val hasDefaults = AppState.defaultSourcesText.isNotBlank()
 
     AppScaffold { padding ->
         Column(
@@ -242,10 +270,15 @@ private fun SetupScreen(state: UiState) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp),
         ) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
+            // Masthead: the ripple mark with its coral dot plus the wordmark.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                RippleMark(modifier = Modifier.size(46.dp))
-                Spacer(Modifier.width(12.dp))
+                RippleMark(
+                    modifier = Modifier.size(44.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    dotColor = appColors.accent,
+                )
+                Spacer(Modifier.width(10.dp))
                 Column {
                     Text(
                         stringResource(R.string.app_name),
@@ -260,7 +293,8 @@ private fun SetupScreen(state: UiState) {
                     )
                 }
             }
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(22.dp))
+            TunnelBanner()
             Text(
                 stringResource(R.string.hero_title),
                 style = MaterialTheme.typography.headlineLarge,
@@ -272,9 +306,7 @@ private fun SetupScreen(state: UiState) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(12.dp))
-            TunnelBanner()
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(18.dp))
 
             Surface(
                 shape = MaterialTheme.shapes.extraLarge,
@@ -289,19 +321,25 @@ private fun SetupScreen(state: UiState) {
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Spacer(Modifier.weight(1f))
-                        SourceChip(
-                            iconRes = R.drawable.ic_paste,
-                            text = stringResource(R.string.paste_button),
-                            container = MaterialTheme.colorScheme.primaryContainer,
-                            content = MaterialTheme.colorScheme.onPrimaryContainer,
-                            onClick = { pasteFromClipboard(context) },
-                        )
+                        if (lineCount > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ) {
+                                Text(
+                                    stringResource(R.string.sources_count, lineCount),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     BasicTextField(
                         value = state.sourcesText,
                         onValueChange = AppState::setSources,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 124.dp, max = 220.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 118.dp, max = 210.dp),
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         decorationBox = { inner ->
@@ -318,51 +356,47 @@ private fun SetupScreen(state: UiState) {
                     Spacer(Modifier.height(10.dp))
                     HorizontalDivider(color = appColors.hairline)
                     Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(if (usingDefaults) R.string.sources_default_hint else R.string.sources_hint),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (hasDefaults) {
+                            ActionChip(
+                                iconRes = R.drawable.ic_layers,
+                                text = stringResource(R.string.default_configs),
+                                container = MaterialTheme.colorScheme.primaryContainer,
+                                content = MaterialTheme.colorScheme.onPrimaryContainer,
+                                onClick = AppState::applyDefaultSources,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        ActionChip(
+                            iconRes = R.drawable.ic_paste,
+                            text = stringResource(R.string.paste_button),
+                            container = MaterialTheme.colorScheme.surfaceVariant,
+                            content = MaterialTheme.colorScheme.primary,
+                            onClick = { pasteFromClipboard(context) },
+                            modifier = if (hasDefaults) Modifier.weight(1f) else Modifier.fillMaxWidth(),
                         )
-                        if (lineCount > 0) {
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                stringResource(R.string.sources_count, lineCount),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
                     }
-                    if (!usingDefaults && AppState.defaultSourcesText.isNotBlank()) {
-                        TextButton(
-                            onClick = AppState::restoreDefaultSources,
-                            contentPadding = PaddingValues(start = 0.dp, end = 8.dp, top = 0.dp, bottom = 0.dp),
-                        ) {
-                            Icon(painterResource(R.drawable.ic_refresh), contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                stringResource(R.string.restore_defaults),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        stringResource(R.string.sources_hint),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
 
-            val toggleShape = RoundedCornerShape(14.dp)
+            val settingsShape = RoundedCornerShape(14.dp)
             Surface(
-                shape = toggleShape,
+                shape = settingsShape,
                 color = Color.Transparent,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(toggleShape)
-                    .clickable(role = Role.Button) { showAdvanced = !showAdvanced },
+                    .clip(settingsShape)
+                    .clickable(role = Role.Button) { showSettings = true },
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 13.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -379,76 +413,18 @@ private fun SetupScreen(state: UiState) {
                         modifier = Modifier.weight(1f),
                     )
                     Icon(
-                        painterResource(R.drawable.ic_expand_more),
+                        painterResource(R.drawable.ic_chevron_right),
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp).rotate(chevronRotation),
+                        modifier = Modifier.size(20.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            AnimatedVisibility(
-                visible = showAdvanced,
-                enter = expandVertically(animationSpec = tween(240)) + fadeIn(animationSpec = tween(200)),
-                exit = shrinkVertically(animationSpec = tween(200)) + fadeOut(animationSpec = tween(140)),
-            ) {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, appColors.hairline),
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        AppField(state.targetUrl, AppState::setTargetUrl, stringResource(R.string.target_label), KeyboardType.Uri)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AppField(state.concurrency, AppState::setConcurrency, stringResource(R.string.concurrency_label), KeyboardType.Number, Modifier.weight(1f))
-                            AppField(state.timeoutSeconds, AppState::setTimeoutSeconds, stringResource(R.string.timeout_label), KeyboardType.Number, Modifier.weight(1f))
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AppField(state.attempts, AppState::setAttempts, stringResource(R.string.attempts_label), KeyboardType.Number, Modifier.weight(1f))
-                            AppField(state.minSuccessRate, AppState::setMinSuccessRate, stringResource(R.string.min_success_label), KeyboardType.Decimal, Modifier.weight(1f))
-                        }
-                        AppField(state.batchSize, AppState::setBatchSize, stringResource(R.string.batch_size_label), KeyboardType.Number)
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    stringResource(R.string.refresh_label),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    stringResource(R.string.refresh_hint),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Switch(
-                                checked = state.refresh,
-                                onCheckedChange = AppState::setRefresh,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = appColors.onAccent,
-                                    checkedTrackColor = appColors.accent,
-                                    uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    uncheckedBorderColor = appColors.outlineStrong,
-                                ),
-                            )
-                        }
-                    }
-                }
-            }
-
             state.notice?.let { notice ->
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(8.dp))
                 NoticeCard(notice, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(14.dp))
             PrimaryButton(
                 text = stringResource(R.string.preview_button),
                 onClick = AppState::preview,
@@ -464,7 +440,83 @@ private fun SetupScreen(state: UiState) {
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(26.dp))
+        }
+    }
+
+    if (showSettings) {
+        SettingsSheet(onDismiss = { showSettings = false })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsSheet(onDismiss: () -> Unit) {
+    val state = AppState.state
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).imePadding(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                stringResource(R.string.settings_title),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(2.dp))
+            AppField(state.targetUrl, AppState::setTargetUrl, stringResource(R.string.target_label), KeyboardType.Uri)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AppField(state.concurrency, AppState::setConcurrency, stringResource(R.string.concurrency_label), KeyboardType.Number, Modifier.weight(1f))
+                AppField(state.timeoutSeconds, AppState::setTimeoutSeconds, stringResource(R.string.timeout_label), KeyboardType.Number, Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AppField(state.attempts, AppState::setAttempts, stringResource(R.string.attempts_label), KeyboardType.Number, Modifier.weight(1f))
+                AppField(state.minSuccessRate, AppState::setMinSuccessRate, stringResource(R.string.min_success_label), KeyboardType.Decimal, Modifier.weight(1f))
+            }
+            AppField(state.batchSize, AppState::setBatchSize, stringResource(R.string.batch_size_label), KeyboardType.Number)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.refresh_label),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        stringResource(R.string.refresh_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = state.refresh,
+                    onCheckedChange = AppState::setRefresh,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        uncheckedThumbColor = MaterialTheme.colorScheme.surface,
+                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        uncheckedBorderColor = appColors.outlineStrong,
+                    ),
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            PrimaryButton(
+                text = stringResource(R.string.settings_done),
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(22.dp))
         }
     }
 }
@@ -477,20 +529,16 @@ private fun TypesScreen(state: UiState) {
 
     AppScaffold(
         bottomBar = {
-            BottomBar {
+            FloatingBottomBar {
                 SecondaryButton(
                     text = stringResource(R.string.back),
                     onClick = AppState::backToSetup,
                     modifier = Modifier.weight(1f),
                 )
                 PrimaryButton(
-                    text = if (state.selectedTypes.isEmpty()) {
-                        stringResource(R.string.start_test_count, 0)
-                    } else {
-                        stringResource(R.string.start_test_count, selectedCount)
-                    },
+                    text = stringResource(R.string.start_test_count, selectedCount),
                     onClick = AppState::start,
-                    modifier = Modifier.weight(1.6f),
+                    modifier = Modifier.weight(1.5f),
                     enabled = types.isNotEmpty() && state.selectedTypes.isNotEmpty(),
                     loading = state.busy,
                 )
@@ -500,8 +548,9 @@ private fun TypesScreen(state: UiState) {
         Column(Modifier.fillMaxSize().padding(padding)) {
             ScreenHeader(
                 title = stringResource(R.string.types_screen_title),
-                subtitle = stringResource(R.string.step_of, 2, 3),
+                subtitle = stringResource(R.string.select_hint),
                 onBack = AppState::backToSetup,
+                step = 2,
             )
             if (types.isEmpty()) {
                 Column(
@@ -509,8 +558,8 @@ private fun TypesScreen(state: UiState) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    RippleMark(Modifier.size(72.dp), color = appColors.outlineStrong)
-                    Spacer(Modifier.height(18.dp))
+                    RippleMark(Modifier.size(64.dp), color = appColors.outlineStrong)
+                    Spacer(Modifier.height(16.dp))
                     Text(
                         stringResource(R.string.no_types_found),
                         style = MaterialTheme.typography.titleLarge,
@@ -536,12 +585,12 @@ private fun TypesScreen(state: UiState) {
                 }
             } else {
                 Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             (preview?.totalLinks ?: 0).toString(),
                             style = MaterialTheme.typography.displaySmall,
-                            color = appColors.accent,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
@@ -551,12 +600,6 @@ private fun TypesScreen(state: UiState) {
                             modifier = Modifier.padding(bottom = 5.dp),
                         )
                     }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        stringResource(R.string.select_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                     preview?.warnings?.forEach { warning ->
                         Spacer(Modifier.height(8.dp))
                         NoticeCard(stringResource(R.string.warnings_prefix, warning), appColors.warningSoft, appColors.onWarningSoft)
@@ -565,7 +608,7 @@ private fun TypesScreen(state: UiState) {
                         Spacer(Modifier.weight(1f))
                         TextButton(
                             onClick = AppState::selectAllTypes,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
                         ) {
                             Text(
                                 stringResource(R.string.select_all),
@@ -575,7 +618,7 @@ private fun TypesScreen(state: UiState) {
                         }
                         TextButton(
                             onClick = AppState::clearTypes,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
                         ) {
                             Text(
                                 stringResource(R.string.select_none),
@@ -584,23 +627,33 @@ private fun TypesScreen(state: UiState) {
                             )
                         }
                     }
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(bottom = 10.dp),
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, appColors.hairline),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
                     ) {
-                        items(types, key = { it.type }) { item ->
-                            TypeCard(item, item.type in state.selectedTypes, Modifier.animateItem())
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize().clip(MaterialTheme.shapes.large),
+                            contentPadding = PaddingValues(vertical = 4.dp),
+                        ) {
+                            itemsIndexed(types, key = { _, item -> item.type }) { index, item ->
+                                TypeRow(
+                                    item = item,
+                                    selected = item.type in state.selectedTypes,
+                                    modifier = Modifier.animateItem(),
+                                )
+                                if (index < types.lastIndex) {
+                                    HorizontalDivider(color = appColors.hairline, modifier = Modifier.padding(horizontal = 16.dp))
+                                }
+                            }
                         }
                     }
                     state.notice?.let { notice ->
-                        NoticeCard(
-                            notice,
-                            MaterialTheme.colorScheme.errorContainer,
-                            MaterialTheme.colorScheme.onErrorContainer,
-                            Modifier.padding(bottom = 4.dp),
-                        )
+                        Spacer(Modifier.height(8.dp))
+                        NoticeCard(notice, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
                     }
+                    Spacer(Modifier.height(8.dp))
                 }
             }
         }
@@ -608,69 +661,58 @@ private fun TypesScreen(state: UiState) {
 }
 
 @Composable
-private fun TypeCard(item: PreviewType, selected: Boolean, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(18.dp)
-    val container by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-        label = "typeContainer",
+private fun TypeRow(item: PreviewType, selected: Boolean, modifier: Modifier = Modifier) {
+    val background by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else Color.Transparent,
+        label = "typeRowBg",
     )
-    val content by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-        label = "typeContent",
+    val checkColor by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        label = "typeCheckColor",
     )
-    val checkScale by animateFloatAsState(if (selected) 1f else 0.4f, label = "checkScale")
-    Surface(
+    val borderColor by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primary else appColors.outlineStrong,
+        label = "typeBorder",
+    )
+    val checkScale by animateFloatAsState(if (selected) 1f else 0.4f, label = "typeCheckScale")
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .toggleable(value = selected, role = Role.Checkbox, onValueChange = { AppState.toggleType(item.type) }),
-        shape = shape,
-        color = container,
-        contentColor = content,
-        border = BorderStroke(
-            if (selected) 1.5.dp else 1.dp,
-            if (selected) MaterialTheme.colorScheme.primary else appColors.hairline,
-        ),
+            .background(background)
+            .toggleable(value = selected, role = Role.Checkbox, onValueChange = { AppState.toggleType(item.type) })
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        val boxShape = RoundedCornerShape(8.dp)
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .clip(boxShape)
+                .background(checkColor)
+                .border(1.5.dp, borderColor, boxShape),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                    .border(
-                        1.5.dp,
-                        if (selected) MaterialTheme.colorScheme.primary else appColors.outlineStrong,
-                        CircleShape,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_check),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(16.dp).scale(checkScale),
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    item.type.uppercase(),
-                    style = MaterialTheme.typography.titleMedium,
-                    letterSpacing = 0.4.sp,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.height(1.dp))
-                Text(
-                    stringResource(R.string.type_count, item.count),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (selected) content else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Icon(
+                painter = painterResource(R.drawable.ic_check),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(15.dp).scale(checkScale),
+            )
         }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            item.type.uppercase(),
+            style = MaterialTheme.typography.titleMedium,
+            letterSpacing = 0.4.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+        )
+        Text(
+            stringResource(R.string.type_count, item.count),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -692,22 +734,37 @@ private fun RunningScreen(state: UiState) {
     }
     val progress = state.progress
     val fractionTarget = if (progress.total > 0) progress.tested.toFloat() / progress.total.toFloat() else 0f
-    val fraction by animateFloatAsState(fractionTarget.coerceIn(0f, 1f), animationSpec = tween(450), label = "progress")
+    val fraction by animateFloatAsState(fractionTarget.coerceIn(0f, 1f), animationSpec = tween(600), label = "progress")
     val live = progress.phase == "testing" || progress.phase == "preparing"
     val targetHost = remember(state.targetUrl) {
         state.targetUrl.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
     }
+    val percent = (fraction * 100f).roundToInt()
 
     AppScaffold(
         bottomBar = {
-            BottomBar {
-                SecondaryButton(
-                    text = if (state.cancelRequested) stringResource(R.string.canceling) else stringResource(R.string.cancel_test),
-                    onClick = AppState::cancel,
-                    enabled = !state.cancelRequested,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentColor = MaterialTheme.colorScheme.error,
-                )
+            Surface(color = MaterialTheme.colorScheme.background) {
+                Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    TextButton(
+                        onClick = AppState::cancel,
+                        enabled = !state.cancelRequested,
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                    ) {
+                        if (state.cancelRequested) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(
+                            if (state.cancelRequested) stringResource(R.string.canceling) else stringResource(R.string.cancel_test),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
             }
         },
     ) { padding ->
@@ -715,11 +772,13 @@ private fun RunningScreen(state: UiState) {
             ScreenHeader(
                 title = stringResource(R.string.running_title),
                 subtitle = stringResource(R.string.running_target, targetHost),
+                step = 3,
                 trailing = {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, appColors.hairline),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                     ) {
                         Text(
                             formatElapsed(progress.elapsedMs),
@@ -731,68 +790,83 @@ private fun RunningScreen(state: UiState) {
                 },
             )
             Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-                Spacer(Modifier.height(6.dp))
-                // Instrument panel: the run's single focal point, with the live
-                // ripple marking that tests are actually in flight.
+                Spacer(Modifier.height(4.dp))
+                // Instrument panel: a white card with an animated progress ring
+                // whose head carries the coral live accent.
                 Surface(
                     shape = MaterialTheme.shapes.extraLarge,
-                    color = appColors.heroCard,
-                    contentColor = appColors.onHeroCard,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, appColors.hairline),
                 ) {
-                    Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            PulsingRipple(Modifier.size(34.dp), active = live)
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                stringResource(phaseLabel(progress.phase)),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = appColors.onHeroCard,
-                            )
-                        }
-                        Spacer(Modifier.height(16.dp))
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(
-                                "${(fraction * 100).toInt()}%",
-                                style = MaterialTheme.typography.displayLarge,
-                                color = appColors.onHeroCard,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Spacer(Modifier.weight(1f))
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    stringResource(R.string.tested_label),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = appColors.onHeroCardMuted,
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp, horizontal = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(Modifier.size(196.dp), contentAlignment = Alignment.Center) {
+                            Canvas(Modifier.fillMaxSize()) {
+                                val strokeWidth = 14.dp.toPx()
+                                val inset = strokeWidth / 2f
+                                val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+                                val topLeft = Offset(inset, inset)
+                                drawArc(
+                                    color = appColors.track,
+                                    startAngle = -90f,
+                                    sweepAngle = 360f,
+                                    useCenter = false,
+                                    topLeft = topLeft,
+                                    size = arcSize,
+                                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
                                 )
+                                if (fraction > 0.004f) {
+                                    drawArc(
+                                        color = MaterialTheme.colorScheme.primary,
+                                        startAngle = -90f,
+                                        sweepAngle = 360f * fraction,
+                                        useCenter = false,
+                                        topLeft = topLeft,
+                                        size = arcSize,
+                                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                                    )
+                                    val angle = Math.toRadians((-90f + 360f * fraction).toDouble())
+                                    val radius = arcSize.width / 2f
+                                    val headX = size.width / 2f + radius * cos(angle).toFloat()
+                                    val headY = size.height / 2f + radius * sin(angle).toFloat()
+                                    drawCircle(color = appColors.accent, radius = strokeWidth * 0.58f, center = Offset(headX, headY))
+                                }
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    "$percent%",
+                                    style = MaterialTheme.typography.displayMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Spacer(Modifier.height(2.dp))
                                 Text(
                                     stringResource(R.string.tested_of, progress.tested, progress.total),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = appColors.onHeroCard,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
-                        Spacer(Modifier.height(14.dp))
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(appColors.onHeroCard.copy(alpha = 0.16f)),
-                        ) {
-                            Box(
-                                Modifier
-                                    .fillMaxHeight()
-                                    .fillMaxWidth(fraction)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(appColors.accent),
+                        Spacer(Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PulsingRipple(Modifier.size(22.dp), active = live)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                stringResource(phaseLabel(progress.phase)),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            stringResource(R.string.healthy_so_far, progress.healthy, progress.tested),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = appColors.onHeroCardMuted,
-                        )
+                        if (progress.total > 0) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                stringResource(R.string.healthy_so_far, progress.healthy, progress.tested),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -833,7 +907,11 @@ private fun RunningScreen(state: UiState) {
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.live_results_title), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.live_results_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
                     if (state.results.isNotEmpty()) {
                         Spacer(Modifier.width(8.dp))
                         Text(
@@ -848,7 +926,8 @@ private fun RunningScreen(state: UiState) {
                 if (state.results.isEmpty()) {
                     Surface(
                         shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, appColors.hairline),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
@@ -881,6 +960,7 @@ private fun ResultsScreen(state: UiState) {
     val context = LocalContext.current
     val progress = state.progress
     val sorted = remember(state.results) { state.results.sortedBy { it.latencyMs } }
+    val healthyCount by animateIntAsState(targetValue = progress.healthy, animationSpec = tween(600), label = "healthyCount")
 
     // Connecting shows the system VPN consent dialog once; after approval the
     // same node is dialed through TunnelService's VpnService.
@@ -905,7 +985,7 @@ private fun ResultsScreen(state: UiState) {
 
     AppScaffold(
         bottomBar = {
-            BottomBar {
+            FloatingBottomBar {
                 SecondaryButton(
                     text = stringResource(R.string.new_run),
                     onClick = AppState::newRun,
@@ -918,29 +998,36 @@ private fun ResultsScreen(state: UiState) {
         Column(Modifier.fillMaxSize().padding(padding)) {
             ScreenHeader(
                 title = stringResource(R.string.results_title),
-                subtitle = stringResource(R.string.step_of, 3, 3),
+                subtitle = stringResource(R.string.results_subtitle),
                 onBack = AppState::newRun,
+                step = 3,
             )
             Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
                 TunnelBanner()
                 when (progress.phase) {
-                    "canceled" -> NoticeCard(
-                        stringResource(R.string.run_canceled_note),
-                        appColors.warningSoft,
-                        appColors.onWarningSoft,
-                    )
-                    "error" -> NoticeCard(
-                        stringResource(R.string.run_error_prefix, progress.error),
-                        MaterialTheme.colorScheme.errorContainer,
-                        MaterialTheme.colorScheme.onErrorContainer,
-                    )
+                    "canceled" -> {
+                        NoticeCard(
+                            stringResource(R.string.run_canceled_note),
+                            appColors.warningSoft,
+                            appColors.onWarningSoft,
+                            Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+                    "error" -> {
+                        NoticeCard(
+                            stringResource(R.string.run_error_prefix, progress.error),
+                            MaterialTheme.colorScheme.errorContainer,
+                            MaterialTheme.colorScheme.onErrorContainer,
+                            Modifier.padding(bottom = 8.dp),
+                        )
+                    }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        progress.healthy.toString(),
+                        healthyCount.toString(),
                         style = MaterialTheme.typography.displayMedium,
-                        color = if (progress.healthy > 0) appColors.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (progress.healthy > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
@@ -965,7 +1052,14 @@ private fun ResultsScreen(state: UiState) {
                     )
                 }
                 if (sorted.isNotEmpty()) {
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        stringResource(R.string.best_latency, sorted.first().latencyMs),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = appColors.accent,
+                    )
+                    Spacer(Modifier.height(14.dp))
                     PrimaryButton(
                         text = stringResource(R.string.tunnel_connect_best),
                         onClick = { requestConnect(sorted.first()) },
@@ -978,7 +1072,7 @@ private fun ResultsScreen(state: UiState) {
                         SecondaryButton(
                             text = stringResource(R.string.copy_links),
                             onClick = { AppState.copyHealthyLinks(context) },
-                            modifier = Modifier.weight(1.25f),
+                            modifier = Modifier.weight(1.15f),
                             iconRes = R.drawable.ic_copy,
                         )
                         SecondaryButton(
@@ -988,7 +1082,7 @@ private fun ResultsScreen(state: UiState) {
                             iconRes = R.drawable.ic_share,
                         )
                     }
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(16.dp))
                     Text(
                         stringResource(R.string.results_list_title) + " (" + sorted.size + ")",
                         style = MaterialTheme.typography.titleSmall,
@@ -1002,7 +1096,9 @@ private fun ResultsScreen(state: UiState) {
                     ) {
                         items(sorted, key = { it.index }) { item ->
                             ResultCard(item, Modifier.animateItem(), trailing = {
-                                ConnectChip(
+                                IconActionButton(
+                                    iconRes = R.drawable.ic_power,
+                                    contentDescription = stringResource(R.string.tunnel_connect_desc, item.endpoint),
                                     onClick = { requestConnect(item) },
                                     enabled = !TunnelController.isActive,
                                 )
@@ -1049,19 +1145,19 @@ private fun TunnelBanner() {
             stringResource(R.string.tunnel_connecting_to, status.label),
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.onPrimaryContainer,
-            Modifier.padding(top = 4.dp, bottom = 10.dp),
+            Modifier.padding(bottom = 10.dp),
         )
         is TunnelStatus.Connected -> Surface(
             shape = MaterialTheme.shapes.medium,
             color = appColors.successSoft,
             contentColor = appColors.onSuccessSoft,
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
         ) {
             Row(
-                modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RippleMark(Modifier.size(28.dp), color = appColors.success)
+                RippleMark(Modifier.size(26.dp), color = appColors.onSuccessSoft, dotColor = appColors.accent)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.tunnel_connected), style = MaterialTheme.typography.titleSmall)
@@ -1084,23 +1180,12 @@ private fun TunnelBanner() {
                 }
             }
         }
-        is TunnelStatus.Failed -> Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.errorContainer,
-            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp),
-        ) {
-            Row(
-                modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(painterResource(R.drawable.ic_warning), contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    stringResource(R.string.tunnel_failed, status.message),
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f),
-                )
+        is TunnelStatus.Failed -> NoticeCard(
+            stringResource(R.string.tunnel_failed, status.message),
+            MaterialTheme.colorScheme.errorContainer,
+            MaterialTheme.colorScheme.onErrorContainer,
+            Modifier.padding(bottom = 10.dp),
+            action = {
                 TextButton(
                     onClick = { TunnelController.dismissFailure() },
                     modifier = Modifier.height(48.dp),
@@ -1111,34 +1196,7 @@ private fun TunnelBanner() {
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-            }
-        }
-    }
-}
-
-// ConnectChip is the per-node Connect action on each healthy result row.
-@Composable
-private fun ConnectChip(onClick: () -> Unit, enabled: Boolean) {
-    val shape = RoundedCornerShape(14.dp)
-    Surface(
-        shape = shape,
-        color = if (enabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = if (enabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier
-            .height(48.dp)
-            .clip(shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                stringResource(R.string.tunnel_connect),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
-        }
+            },
+        )
     }
 }

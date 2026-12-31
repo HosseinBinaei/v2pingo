@@ -679,11 +679,11 @@ Force non-interactive CLI mode (CI, scripts, piping) with:
 
 The `android/` folder holds a Kotlin/Compose app that wraps the same Go core. It fetches the
 sources, lets you pick the config types, shows live progress and lists the healthy nodes with
-their latency, ready to copy or share as a file. The UI is light/dark, RTL-aware and localized in
-Persian and English. On first launch the sources field is pre-filled with the repository's
-[`sub-input.txt`](sub-input.txt) list, synced into the APK at build time, and a "Restore default
-sources" action brings that list back after edits, so nothing has to be entered by hand to get
-started. The Go core is exposed to the app through the gomobile-bindable `mobile/` package, which
+their latency, ready to copy, share or connect through. The interface is a light, RTL-aware
+design localized in Persian and English. The sources field starts empty: the "Default configs"
+button fills it with the repository's [`sub-input.txt`](sub-input.txt) list, synced into the APK
+at build time, while users with their own subscriptions or share links can paste or type them
+directly. The Go core is exposed to the app through the gomobile-bindable `mobile/` package, which
 returns JSON snapshots that the app polls.
 
 The app is built entirely on GitHub Actions (no Android SDK or Android Studio is needed locally):

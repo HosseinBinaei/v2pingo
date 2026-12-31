@@ -3,18 +3,19 @@
     <string name="app_name" translatable="false">v2pingo</string>
     <string name="tagline">تستر سلامت پروکسی</string>
 
-    <string name="hero_title">کانفیگ‌های اشتراکت را یک‌جا بسنج.</string>
-    <string name="hero_body">منابع پیش‌فرض از قبل آماده‌اند؛ کافی است دکمه را بزنی. می‌توانی آدرس اشتراک‌ها یا لینک‌های خودت را هم اضافه یا جایگزین کنی.</string>
+    <string name="hero_title">نودهایی که واقعاً کار می‌کنند را پیدا کن.</string>
+    <string name="hero_body">کانفیگ‌های پیش‌فرض را لود کن یا اشتراک‌های خودت را بچسبان؛ بعد نودهای سالم را با تأخیر و پایداری‌شان بردار.</string>
 
     <string name="sources_title">منابع</string>
     <string name="sources_label">آدرس اشتراک‌ها یا لینک‌ها</string>
     <string name="paste_button">چسباندن</string>
+    <string name="default_configs">کانفیگ‌های پیش‌فرض</string>
     <string name="sources_hint">هر خط یک آدرس یا لینک</string>
-    <string name="sources_default_hint">منابع پیش‌فرض آماده است؛ می‌توانی ویرایششان کنی</string>
-    <string name="restore_defaults">بازگردانی منابع پیش‌فرض</string>
     <string name="sources_count">%1$d خط</string>
 
-    <string name="advanced_settings">تنظیمات پیشرفته</string>
+    <string name="advanced_settings">تنظیمات تست</string>
+    <string name="settings_title">تنظیمات تست</string>
+    <string name="settings_done">انجام شد</string>
     <string name="target_label">آدرس تست</string>
     <string name="concurrency_label">هم‌روندی</string>
     <string name="timeout_label">مهلت (ثانیه)</string>
@@ -27,7 +28,6 @@
     <string name="preview_loading">در حال دریافت منابع…</string>
     <string name="privacy_note">نتایج فقط روی همین گوشی می‌مانند؛ چیزی به سرویس‌های paste ارسال نمی‌شود.</string>
 
-    <string name="step_of">مرحلهٔ %1$d از %2$d</string>
     <string name="types_screen_title">انتخاب نوع کانفیگ</string>
     <string name="types_found_suffix">لینک در منابع پیدا شد</string>
     <string name="select_hint">نوع کانفیگ‌هایی که می‌خواهی تست شوند را انتخاب کن.</string>
@@ -65,20 +65,23 @@
     <string name="elapsed_label">زمان</string>
 
     <string name="results_title">نتیجهٔ تست</string>
+    <string name="results_subtitle">نودهای سالم، مرتب‌شده بر اساس تأخیر</string>
     <string name="healthy_nodes_unit">نود سالم</string>
+    <string name="best_latency">سریع‌ترین · %1$d میلی‌ثانیه</string>
     <string name="breakdown_line">%1$d تست‌شده · %2$d ناموفق · %3$d ناپایدار · %4$d غیرقابل‌دسترس</string>
     <string name="run_canceled_note">تست لغو شد؛ لینک‌های سالمِ پیدا‌شده تا لحظهٔ لغو نگه داشته شدند.</string>
     <string name="run_error_prefix">اجرا با خطا متوقف شد: %1$s</string>
     <string name="no_healthy_title">هیچ نود سالمی پیدا نشد.</string>
     <string name="no_healthy_body">آدرس هدف یا آستانهٔ موفقیت را عوض کن و دوباره تست بگیر.</string>
     <string name="results_list_title">نودهای سالم</string>
-    <string name="copy_links">کپی لینک‌های سالم</string>
+    <string name="copy_links">کپی لینک‌ها</string>
     <string name="share_file">اشتراک‌گذاری</string>
     <string name="share_links">اشتراک‌گذاری لینک‌های سالم</string>
     <string name="new_run">تست جدید</string>
     <string name="copied_links">لینک‌های سالم کپی شد</string>
 
     <string name="tunnel_connect">اتصال</string>
+    <string name="tunnel_connect_desc">اتصال به %1$s</string>
     <string name="tunnel_connect_best">اتصال به بهترین نود</string>
     <string name="tunnel_connecting">در حال اتصال…</string>
     <string name="tunnel_connected">متصل شد</string>

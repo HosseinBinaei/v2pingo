@@ -73,9 +73,10 @@ object AppState {
         defaultSources = loadDefaultSources(app)
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         state = state.copy(
-            // A first launch starts with the bundled sources; an explicitly
-            // saved (even empty) list from an earlier session is kept as is.
-            sourcesText = prefs.getString("sources", null) ?: defaultSources,
+            // The field starts empty: the user either loads the bundled
+            // defaults with the "Default configs" button or types/pastes their
+            // own sources, which are restored here on later launches.
+            sourcesText = prefs.getString("sources", "") ?: "",
             targetUrl = prefs.getString("target", "https://cloudflare.com") ?: "https://cloudflare.com",
             concurrency = prefs.getString("concurrency", "32") ?: "32",
             timeoutSeconds = prefs.getString("timeout", "30") ?: "30",
@@ -95,7 +96,9 @@ object AppState {
         }
     }
 
-    fun restoreDefaultSources() {
+    // applyDefaultSources fills the sources field with the bundled sub-input
+    // list (the "Default configs" button).
+    fun applyDefaultSources() {
         if (defaultSources.isBlank()) return
         state = state.copy(sourcesText = defaultSources, notice = null)
     }

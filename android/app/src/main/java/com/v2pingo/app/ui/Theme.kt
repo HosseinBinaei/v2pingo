@@ -1,11 +1,9 @@
 package com.v2pingo.app.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -41,33 +39,33 @@ private fun appStyle(size: Int, line: Int, weight: FontWeight, spacing: Double =
 )
 
 private val AppTypography = Typography(
-    displayLarge = appStyle(44, 52, FontWeight.Bold, -0.5),
-    displayMedium = appStyle(36, 44, FontWeight.Bold, -0.25),
-    displaySmall = appStyle(30, 38, FontWeight.Bold),
-    headlineLarge = appStyle(28, 36, FontWeight.Bold, -0.25),
-    headlineMedium = appStyle(24, 32, FontWeight.Bold, -0.15),
-    headlineSmall = appStyle(21, 29, FontWeight.SemiBold),
-    titleLarge = appStyle(19, 27, FontWeight.SemiBold),
-    titleMedium = appStyle(16, 24, FontWeight.SemiBold),
-    titleSmall = appStyle(14, 22, FontWeight.SemiBold),
-    bodyLarge = appStyle(16, 26, FontWeight.Normal),
-    bodyMedium = appStyle(14, 23, FontWeight.Normal),
-    bodySmall = appStyle(13, 20, FontWeight.Normal),
-    labelLarge = appStyle(14, 20, FontWeight.Medium),
+    displayLarge = appStyle(42, 50, FontWeight.Bold, -0.5),
+    displayMedium = appStyle(34, 42, FontWeight.Bold, -0.25),
+    displaySmall = appStyle(28, 36, FontWeight.Bold),
+    headlineLarge = appStyle(26, 34, FontWeight.Bold, -0.2),
+    headlineMedium = appStyle(22, 30, FontWeight.Bold, -0.1),
+    headlineSmall = appStyle(20, 28, FontWeight.SemiBold),
+    titleLarge = appStyle(18, 26, FontWeight.SemiBold),
+    titleMedium = appStyle(15, 22, FontWeight.SemiBold),
+    titleSmall = appStyle(14, 20, FontWeight.SemiBold),
+    bodyLarge = appStyle(15, 25, FontWeight.Normal),
+    bodyMedium = appStyle(14, 22, FontWeight.Normal),
+    bodySmall = appStyle(12, 18, FontWeight.Normal),
+    labelLarge = appStyle(13, 18, FontWeight.Medium),
     labelMedium = appStyle(12, 16, FontWeight.Medium),
-    labelSmall = appStyle(11, 15, FontWeight.Medium, 0.2),
+    labelSmall = appStyle(11, 14, FontWeight.Medium, 0.2),
 )
 
 private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(26.dp),
 )
 
-// AppColors carries the two brand colors Material 3 has no slot for: the coral
-// signal accent (primary action and live state) and the pine instrument panel.
+// AppColors carries the brand tokens Material 3 has no slot for: the coral
+// signal accent (live state and the mark's dot) and the progress track.
 @Immutable
 data class AppColors(
     val accent: Color,
@@ -82,45 +80,25 @@ data class AppColors(
     val onWarningSoft: Color,
     val hairline: Color,
     val outlineStrong: Color,
-    val heroCard: Color,
-    val onHeroCard: Color,
-    val onHeroCardMuted: Color,
+    val track: Color,
 )
 
+// The product ships a single light theme: a calm porcelain surface, pine for
+// actions and structure, and coral as the one live-signal accent.
 private val LightAppColors = AppColors(
     accent = Color(0xFFC2411B),
     onAccent = Color(0xFFFFFFFF),
-    accentSoft = Color(0xFFFBE3D9),
+    accentSoft = Color(0xFFFBE6DD),
     onAccentSoft = Color(0xFF8F2C0B),
-    success = Color(0xFF0E5C4C),
-    successSoft = Color(0xFFD6E8DF),
-    onSuccessSoft = Color(0xFF0E4F45),
+    success = Color(0xFF0E5248),
+    successSoft = Color(0xFFDCEBE4),
+    onSuccessSoft = Color(0xFF0C463D),
     warning = Color(0xFF8A5A00),
     warningSoft = Color(0xFFF7E8C8),
     onWarningSoft = Color(0xFF6B4500),
-    hairline = Color(0xFFE2E6DD),
-    outlineStrong = Color(0xFF6F7F77),
-    heroCard = Color(0xFF0E4F45),
-    onHeroCard = Color(0xFFFFFFFF),
-    onHeroCardMuted = Color(0xFFB9D8D0),
-)
-
-private val DarkAppColors = AppColors(
-    accent = Color(0xFFFF8A65),
-    onAccent = Color(0xFF2B0D05),
-    accentSoft = Color(0xFF3D241B),
-    onAccentSoft = Color(0xFFFFD9CC),
-    success = Color(0xFF8AD5C4),
-    successSoft = Color(0xFF143B33),
-    onSuccessSoft = Color(0xFFB9E9DD),
-    warning = Color(0xFFF0C36A),
-    warningSoft = Color(0xFF3A2E12),
-    onWarningSoft = Color(0xFFF6E1B0),
-    hairline = Color(0xFF24302C),
-    outlineStrong = Color(0xFF6B7C75),
-    heroCard = Color(0xFF143B33),
-    onHeroCard = Color(0xFFE7ECE8),
-    onHeroCardMuted = Color(0xFFA9CFC5),
+    hairline = Color(0xFFE3E8E2),
+    outlineStrong = Color(0xFF7A8882),
+    track = Color(0xFFE6EBE5),
 )
 
 val LocalAppColors = staticCompositionLocalOf { LightAppColors }
@@ -131,77 +109,43 @@ val appColors: AppColors
     get() = LocalAppColors.current
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF0E4F45),
+    primary = Color(0xFF0E5248),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD6E8DF),
-    onPrimaryContainer = Color(0xFF0E4F45),
-    secondary = Color(0xFF3F5C55),
+    primaryContainer = Color(0xFFDCEBE4),
+    onPrimaryContainer = Color(0xFF0C463D),
+    secondary = Color(0xFF44584F),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFDCE9E3),
-    onSecondaryContainer = Color(0xFF17332D),
+    secondaryContainer = Color(0xFFE7EEE9),
+    onSecondaryContainer = Color(0xFF1B2B26),
     tertiary = Color(0xFFC2411B),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFBE3D9),
+    tertiaryContainer = Color(0xFFFBE6DD),
     onTertiaryContainer = Color(0xFF8F2C0B),
-    background = Color(0xFFF3F4EE),
-    onBackground = Color(0xFF0E1A17),
-    surface = Color(0xFFFCFCF8),
-    onSurface = Color(0xFF0E1A17),
-    surfaceVariant = Color(0xFFE8EBE2),
-    onSurfaceVariant = Color(0xFF4B5A55),
+    background = Color(0xFFF5F6F2),
+    onBackground = Color(0xFF111917),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF111917),
+    surfaceVariant = Color(0xFFEDF1EC),
+    onSurfaceVariant = Color(0xFF56645F),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF8F9F4),
-    surfaceContainer = Color(0xFFF0F2EB),
-    surfaceContainerHigh = Color(0xFFEAEDE4),
-    surfaceContainerHighest = Color(0xFFE4E8DE),
+    surfaceContainerLow = Color(0xFFFAFBF8),
+    surfaceContainer = Color(0xFFF2F4EF),
+    surfaceContainerHigh = Color(0xFFEDF0EB),
+    surfaceContainerHighest = Color(0xFFE8ECE6),
     error = Color(0xFFB3261E),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFF9DEDC),
     onErrorContainer = Color(0xFF410E0B),
-    outline = Color(0xFF8C9A92),
-    outlineVariant = Color(0xFFCBD3C9),
-    scrim = Color(0xFF000000),
-)
-
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFF8AD5C4),
-    onPrimary = Color(0xFF04231E),
-    primaryContainer = Color(0xFF143B33),
-    onPrimaryContainer = Color(0xFFB9E9DD),
-    secondary = Color(0xFFB3CCC5),
-    onSecondary = Color(0xFF1E3732),
-    secondaryContainer = Color(0xFF2A433D),
-    onSecondaryContainer = Color(0xFFCFE8E1),
-    tertiary = Color(0xFFFF8A65),
-    onTertiary = Color(0xFF2B0D05),
-    tertiaryContainer = Color(0xFF3D241B),
-    onTertiaryContainer = Color(0xFFFFD9CC),
-    background = Color(0xFF0C1311),
-    onBackground = Color(0xFFE7ECE8),
-    surface = Color(0xFF131D1A),
-    onSurface = Color(0xFFE7ECE8),
-    surfaceVariant = Color(0xFF1B2723),
-    onSurfaceVariant = Color(0xFFA6B3AD),
-    surfaceContainerLowest = Color(0xFF0A100E),
-    surfaceContainerLow = Color(0xFF101917),
-    surfaceContainer = Color(0xFF16211E),
-    surfaceContainerHigh = Color(0xFF1B2723),
-    surfaceContainerHighest = Color(0xFF22302B),
-    error = Color(0xFFF2B8B5),
-    onError = Color(0xFF601410),
-    errorContainer = Color(0xFF5C1A16),
-    onErrorContainer = Color(0xFFFFDAD6),
-    outline = Color(0xFF6B7C75),
-    outlineVariant = Color(0xFF2C3A35),
+    outline = Color(0xFF7A8882),
+    outlineVariant = Color(0xFFE3E8E2),
     scrim = Color(0xFF000000),
 )
 
 @Composable
 fun V2PingoTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    CompositionLocalProvider(LocalAppColors provides if (dark) DarkAppColors else LightAppColors) {
+    CompositionLocalProvider(LocalAppColors provides LightAppColors) {
         MaterialTheme(
-            colorScheme = if (dark) DarkColors else LightColors,
+            colorScheme = LightColors,
             typography = AppTypography,
             shapes = AppShapes,
             content = content,
