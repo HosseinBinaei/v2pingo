@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -42,7 +43,7 @@ func TestCreateBoxContextRegistersSupportedProtocols(t *testing.T) {
 		"ss://" + ssUser + "@127.0.0.1:8388#ss",
 		"socks5://127.0.0.1:1080#socks",
 		"hysteria2://secret@127.0.0.1:443?sni=example.com#hy2",
-		"wireguard://" + randomWireGuardKey(t) + "@127.0.0.1:51820?publickey=" + randomWireGuardKey(t) + "&address=10.0.0.2/32#wg",
+		"wireguard://" + randomWireGuardKey(t) + "@127.0.0.1:51820?publickey=" + url.QueryEscape(randomWireGuardKey(t)) + "&address=10.0.0.2/32#wg",
 	}
 	for _, raw := range links {
 		cfg, err := parser.ParseAndConvert(raw, 1)
