@@ -60,10 +60,38 @@ func TestCreateBoxContextRegistersSupportedProtocols(t *testing.T) {
 }
 
 // TestDefaultTargetURL locks the verification target every run uses unless
-// -url overrides it: an HTTPS URL that answers plain GETs worldwide.
+// -url overrides it: a redirect-free 204 HTTPS endpoint that answers plain
+// GETs worldwide (a homepage redirect doubled every probe's round trips).
 func TestDefaultTargetURL(t *testing.T) {
-	if DefaultTargetURL != "https://cloudflare.com" {
-		t.Errorf("DefaultTargetURL = %q, want %q", DefaultTargetURL, "https://cloudflare.com")
+	if DefaultTargetURL != "https://cp.cloudflare.com/generate_204" {
+		t.Errorf("DefaultTargetURL = %q, want %q", DefaultTargetURL, "https://cp.cloudflare.com/generate_204")
+	}
+}
+
+// Latency is the time until the response headers arrive; downloading the body
+// is only a data-flow check and must not make a node look slow.
+func TestProbeLatencyIsTimeToHeaders(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		time.Sleep(350 * time.Millisecond)
+		_, _ = w.Write([]byte("body arrives later"))
+	}))
+	defer srv.Close()
+
+	opts := DefaultTestOptions(srv.URL, 5*time.Second)
+	opts.Attempts = 1
+	res := TestProxyWithOptions(context.Background(), directTestConfig(), opts)
+	if !res.Success || res.Successes != 1 {
+		t.Fatalf("expected the slow-body probe to succeed, got %+v", res)
+	}
+	if res.Latency >= 250*time.Millisecond {
+		t.Fatalf("latency must be time to headers, got %v for a body delayed by 350ms", res.Latency)
+	}
+	if res.TTFB != res.Latency {
+		t.Fatalf("TTFB and latency should describe the same instant, got ttfb=%v latency=%v", res.TTFB, res.Latency)
 	}
 }
 

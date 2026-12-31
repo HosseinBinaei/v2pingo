@@ -47,7 +47,10 @@ concurrency and timeout controls.
   firewall interference.
 - **Two-phase testing with quality metrics:** a cheap raw **TCP precheck** (with one short retry
   for flaky paths) eliminates dead nodes first; reachable nodes then run **multiple HTTP probes**
-  (default 3) to measure success rate, p50/p95/min/max latency, TTFB and jitter. A node counts as healthy
+  (default 3) to measure success rate, p50/p95/min/max latency (time to the response headers,
+  i.e. TTFB) and jitter. The default target is the redirect-free 204 endpoint
+  `https://cp.cloudflare.com/generate_204`, so the ping is not inflated by a redirect or by page
+  download. A node counts as healthy
   only when at least one probe returns HTTP **2xx** *and* its success rate meets the threshold
   (default 50%, i.e. a majority: 2 of 3 probes). Flaky nodes are reported separately and are never saved.
   The first probe gets the full first-probe budget; if it succeeds the remaining probes run in
@@ -354,7 +357,7 @@ Run the tool from the directory that contains `sub-input.txt`, so the subscripti
 ### 1. Default run
 
 Reads the subscription URLs listed in `sub-input.txt`, extracts all supported configurations,
-deduplicates them, and tests against `https://cloudflare.com` with 200 workers:
+deduplicates them, and tests against `https://cp.cloudflare.com/generate_204` with 200 workers:
 
 ```bash
 # Linux / macOS
@@ -515,7 +518,11 @@ every dead node:
 2. **Phase 2 — end-to-end HTTP probes.** An ephemeral in-process sing-box `Box` is created once
    with a single outbound (or WireGuard endpoint), an `http.Client` is routed through that
    outbound's `DialContext` with keep-alives disabled, and independent `GET` requests are sent to
-   the target URL (default **3**, `-attempts`). The first probe gets the full first-probe budget
+   the target URL (default **3**, `-attempts`; default target
+   `https://cp.cloudflare.com/generate_204`, a redirect-free 204 endpoint). Latency is measured
+   until the response headers arrive (TTFB): the first 4 KiB of a 2xx body is still read to prove
+   data flows, but its download time is not counted, so a slow or large target page does not make
+   the node look slow. The first probe gets the full first-probe budget
    and carries the handshake cost. When it succeeds, the remaining probes run in parallel; when it
    fails, each retry is capped at `4s` and probing stops once enough probes failed that the node
    cannot reach `-min-success` (so two failed probes end the default 3-probe test). Reports
@@ -601,7 +608,7 @@ Refresh subscriptions from their source links? [y/N]:
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `-url` | `string` | `https://cloudflare.com` | Target test URL for end-to-end HTTP GET verification. |
+| `-url` | `string` | `https://cp.cloudflare.com/generate_204` | Target test URL for end-to-end HTTP GET verification; a redirect-free 204 endpoint keeps the measured latency close to the real round trip. |
 | `-c` | `int` | `200` | Concurrency level (1–200 worker goroutines; default 200). |
 | `-timeout` | `duration` | `30s` | Total timeout budget per configuration for all health probes. |
 | `-attempts` | `int` | `3` | HTTP probe attempts per configuration (1–10) used for success rate, percentiles and jitter. |

@@ -39,8 +39,12 @@ import (
 
 // DefaultTargetURL is the end-to-end verification target used unless the -url
 // flag overrides it: a plain HTTPS GET against it must succeed for a proxy
-// config to count as healthy.
-const DefaultTargetURL = "https://cloudflare.com"
+// config to count as healthy. It is a captive-portal style 204 endpoint, so
+// there is no redirect and no body to download; a site homepage would double
+// the round trips (redirect + second TLS handshake) and inflate every latency.
+// The host is still a cloudflare.com subdomain, so the speed test keeps
+// selecting the Cloudflare speed endpoints automatically.
+const DefaultTargetURL = "https://cp.cloudflare.com/generate_204"
 
 const (
 	// DefaultAttempts is the number of independent HTTP probes run against each
@@ -446,8 +450,12 @@ type probeOutcome struct {
 	reqErr  error
 }
 
-// executeProbe performs one GET against targetURL through client and reads
-// only the first 4 KiB of a 2xx body, like the original single-probe path.
+// executeProbe performs one GET against targetURL through client. The
+// reported latency is the time until the response headers arrive (TTFB): that
+// is the proxy's round trip plus the target handshake, and it does not grow
+// with the size or load speed of the target's page. The first 4 KiB of a 2xx
+// body is still read to prove data flows, but transfer time is not part of the
+// reported latency.
 func executeProbe(ctx context.Context, client *http.Client, targetURL string) probeOutcome {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
@@ -468,9 +476,8 @@ func executeProbe(ctx context.Context, client *http.Client, targetURL string) pr
 		}
 	}
 	_ = resp.Body.Close()
-	latency := time.Since(start)
 	if status >= 200 && status < 300 && bodyErr == nil {
-		return probeOutcome{success: true, status: status, latency: latency, ttfb: ttfb}
+		return probeOutcome{success: true, status: status, latency: ttfb, ttfb: ttfb}
 	}
 	if bodyErr != nil {
 		return probeOutcome{status: status, err: bodyErr}
