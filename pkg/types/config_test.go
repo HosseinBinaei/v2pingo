@@ -26,6 +26,18 @@ func TestProxyConfig(t *testing.T) {
 		}
 	})
 
+	t.Run("IPv6 host is bracketed", func(t *testing.T) {
+		cfg := types.ProxyConfig{
+			Host: "2001:db8::1",
+			Port: 443,
+		}
+
+		expected := "[2001:db8::1]:443"
+		if got := cfg.Target(); got != expected {
+			t.Errorf("expected Target() = %q, got %q", expected, got)
+		}
+	})
+
 	t.Run("Empty host and port", func(t *testing.T) {
 		cfg := types.ProxyConfig{}
 		expected := ":0"

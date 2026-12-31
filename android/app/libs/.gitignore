@@ -1,0 +1,3 @@
+# The Go library is built by gomobile bind in CI (.github/workflows/android.yml).
+*.aar
+*.jar

@@ -27,11 +27,14 @@ builds:
     # -s -w strips the symbol table and DWARF data, shrinking it considerably.
     flags:
       - -trimpath
-    # sing-box gates QUIC (Hysteria2) and uTLS (Reality/fingerprint) behind
-    # build tags; without them those outbounds reject their configs at runtime.
+    # sing-box gates QUIC (Hysteria2), uTLS (Reality/fingerprint) and WireGuard
+    # behind build tags; without them those outbounds reject their configs at
+    # runtime. WireGuard's device also needs gVisor.
     tags:
       - with_quic
       - with_utls
+      - with_wireguard
+      - with_gvisor
     ldflags:
       - -s -w -X main.version={{ .Version }}
 

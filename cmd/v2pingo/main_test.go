@@ -676,8 +676,8 @@ func TestCLIIntegrationSubscriptionFile(t *testing.T) {
 	}
 }
 
-// TestCLIDefaultTargetURL verifies the -url flag ships the cloudflare.com
-// default: -h prints every flag with its default value, so the usage text
+// TestCLIDefaultTargetURL verifies the -url flag ships the tester's default
+// 204 endpoint: -h prints every flag with its default value, so the usage text
 // shows exactly what a plain run without -url would test against. (-h exits
 // with status 2, so its error is expected and ignored.)
 func TestCLIDefaultTargetURL(t *testing.T) {
@@ -688,8 +688,8 @@ func TestCLIDefaultTargetURL(t *testing.T) {
 	if !strings.Contains(outStr, "-url") {
 		t.Fatalf("usage output is missing the -url flag:\n%s", outStr)
 	}
-	if !strings.Contains(outStr, fmt.Sprintf("(default %q)", "https://cloudflare.com")) {
-		t.Errorf("expected -url to default to %q, got:\n%s", "https://cloudflare.com", outStr)
+	if !strings.Contains(outStr, fmt.Sprintf("(default %q)", tester.DefaultTargetURL)) {
+		t.Errorf("expected -url to default to %q, got:\n%s", tester.DefaultTargetURL, outStr)
 	}
 }
 

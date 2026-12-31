@@ -47,7 +47,10 @@ concurrency and timeout controls.
   firewall interference.
 - **Two-phase testing with quality metrics:** a cheap raw **TCP precheck** (with one short retry
   for flaky paths) eliminates dead nodes first; reachable nodes then run **multiple HTTP probes**
-  (default 3) to measure success rate, p50/p95/min/max latency, TTFB and jitter. A node counts as healthy
+  (default 3) to measure success rate, p50/p95/min/max latency (time to the response headers,
+  i.e. TTFB) and jitter. The default target is the redirect-free 204 endpoint
+  `https://cp.cloudflare.com/generate_204`, so the ping is not inflated by a redirect or by page
+  download. A node counts as healthy
   only when at least one probe returns HTTP **2xx** *and* its success rate meets the threshold
   (default 50%, i.e. a majority: 2 of 3 probes). Flaky nodes are reported separately and are never saved.
   The first probe gets the full first-probe budget; if it succeeds the remaining probes run in
@@ -354,7 +357,7 @@ Run the tool from the directory that contains `sub-input.txt`, so the subscripti
 ### 1. Default run
 
 Reads the subscription URLs listed in `sub-input.txt`, extracts all supported configurations,
-deduplicates them, and tests against `https://cloudflare.com` with 200 workers:
+deduplicates them, and tests against `https://cp.cloudflare.com/generate_204` with 200 workers:
 
 ```bash
 # Linux / macOS
@@ -515,7 +518,11 @@ every dead node:
 2. **Phase 2 — end-to-end HTTP probes.** An ephemeral in-process sing-box `Box` is created once
    with a single outbound (or WireGuard endpoint), an `http.Client` is routed through that
    outbound's `DialContext` with keep-alives disabled, and independent `GET` requests are sent to
-   the target URL (default **3**, `-attempts`). The first probe gets the full first-probe budget
+   the target URL (default **3**, `-attempts`; default target
+   `https://cp.cloudflare.com/generate_204`, a redirect-free 204 endpoint). Latency is measured
+   until the response headers arrive (TTFB): the first 4 KiB of a 2xx body is still read to prove
+   data flows, but its download time is not counted, so a slow or large target page does not make
+   the node look slow. The first probe gets the full first-probe budget
    and carries the handshake cost. When it succeeds, the remaining probes run in parallel; when it
    fails, each retry is capped at `4s` and probing stops once enough probes failed that the node
    cannot reach `-min-success` (so two failed probes end the default 3-probe test). Reports
@@ -601,7 +608,7 @@ Refresh subscriptions from their source links? [y/N]:
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `-url` | `string` | `https://cloudflare.com` | Target test URL for end-to-end HTTP GET verification. |
+| `-url` | `string` | `https://cp.cloudflare.com/generate_204` | Target test URL for end-to-end HTTP GET verification; a redirect-free 204 endpoint keeps the measured latency close to the real round trip. |
 | `-c` | `int` | `200` | Concurrency level (1–200 worker goroutines; default 200). |
 | `-timeout` | `duration` | `30s` | Total timeout budget per configuration for all health probes. |
 | `-attempts` | `int` | `3` | HTTP probe attempts per configuration (1–10) used for success rate, percentiles and jitter. |
@@ -672,6 +679,62 @@ Force non-interactive CLI mode (CI, scripts, piping) with:
 ./v2pingo -tui=false
 ./v2pingo -tui=false -paste=false -cache=false -c 200
 ```
+
+---
+
+## Android app
+
+The `android/` folder holds a Kotlin/Compose app that wraps the same Go core. The bundled default
+sources from the repository's [`sub-input.txt`](sub-input.txt) (synced into the APK at build time)
+are loaded automatically in the background and are never shown in the UI: the scan screen lists
+the config types with their link counts, and the user picks protocols and starts scanning. Users
+can add their own subscription URLs or config links at any time (from the scan screen, the Servers
+tab, or the "Add new config" button on the Home screen while connected); their links are merged
+with the defaults unless the "Default sources" switch is turned off. The Go core is exposed to the
+app through the gomobile-bindable `mobile/` package, which returns JSON snapshots that the app
+polls. Healthy results and the selected server are kept on the device, so the server list and
+quick connect survive an app restart. One malformed node from a public subscription cannot take
+the app down: panics while testing a config become a failed result, and result snapshots are
+written off the main thread. WireGuard and Hysteria2 links are excluded from the Android app
+completely (not counted, tested or listed); the CLI still supports both types.
+
+The app has two tabs. **Home** is the VPN dashboard: a large connect control, the selected
+server card, and while connected the live upload/download speed and totals (from sing-box's
+traffic manager), a throughput chart, the connection timer and the exit IP check (an HTTPS
+request made through the proxy outbound). **Servers** lists the healthy nodes sorted by latency
+with their protocol, latency and resolved IP; each row can be selected or connected directly.
+The test flow (sources, config types, live progress) opens from either tab. Server rows and the
+dashboard show the server IP, country flag and localized country name from bundled offline
+[DB-IP Lite](https://db-ip.com) country databases (CC BY 4.0) that the Android workflow downloads
+at build time; city, region and ISP are added from ipwho.is when reachable. The database files
+are not committed to the repository.
+
+The app is built entirely on GitHub Actions (no Android SDK or Android Studio is needed locally):
+[`.github/workflows/android.yml`](.github/workflows/android.yml) builds `mobile/` into an AAR with
+gomobile, compiles the APK with Gradle and uploads it as the `v2pingo-android-apk` artifact
+(Actions → run → Artifacts, or `gh run download -n v2pingo-android-apk`). Install the APK on an
+arm64 Android 7.0+ phone.
+
+Signing: when the repository has the `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and
+`KEY_PASSWORD` secrets, the release APK is signed with that keystore so new builds install over
+old ones; without them the build falls back to the debug key. The APK currently builds
+`arm64-v8a` only.
+
+Connecting: the server list and the Home power control route the phone through a healthy node.
+The app starts a `VpnService` TUN and runs the same sing-box core in VPN mode (the `mobile` facade
+adds a `Tunnel` API plus a small platform bridge for `OpenTun`, socket protection and
+default-network updates). Client DNS is resolved over the proxy, private networks stay direct
+and the app's own traffic is excluded from the tunnel. The TUN uses sing-box's pure-userspace
+gVisor stack: the mixed/system stack routes TCP through a kernel listener inside the app, whose
+replies bypass the TUN once the app excludes itself from its own VPN, which made apps fail while
+the traffic counters still moved. The bootstrap DNS used to resolve the proxy server's domain is
+read from the underlying non-VPN network, so reconnecting never points it at the tunnel's own DNS
+servers. The default-network monitor never reports
+the TUN network itself as the underlying network (which would leave outbound dials without a
+usable interface). Android shows its VPN consent dialog on first use; the ongoing notification,
+the Home power control and the in-app banner offer Disconnect, and connecting to another server
+switches the tunnel without leaving the app. Split tunnelling, kill switch and automatic
+reconnect are not part of this version.
 
 ---
 

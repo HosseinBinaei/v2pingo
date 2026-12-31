@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">v2pingo</string>
+    <string name="tagline">fast, private, reliable</string>
+
+    <string name="tab_home">Home</string>
+    <string name="tab_servers">Servers</string>
+
+    <string name="status_connected">Connected</string>
+    <string name="status_connecting">Connecting</string>
+    <string name="status_disconnected">Disconnected</string>
+    <string name="status_failed">Connection failed</string>
+    <string name="tap_to_connect_hint">Tap to connect to the selected server</string>
+    <string name="no_servers_short_hint">Run a test to find healthy servers first</string>
+    <string name="selected_server">Selected server</string>
+    <string name="change_server">Change server</string>
+    <string name="server_selected_desc">Selected</string>
+
+    <string name="no_servers_title">No servers yet</string>
+    <string name="no_servers_body">Fetch your sources, run a test and keep the healthy nodes here for one-tap connection.</string>
+    <string name="start_testing">Start testing</string>
+    <string name="test_again">Test again</string>
+    <string name="all_servers">All servers</string>
+
+    <string name="servers_title">Servers</string>
+    <string name="servers_subtitle">%1$d healthy nodes · sorted by latency</string>
+    <string name="servers_subtitle_empty">Healthy nodes will appear here after a test</string>
+    <string name="results_list_title">All servers</string>
+    <string name="best_latency">Fastest · %1$d ms</string>
+    <string name="healthy_nodes_unit">healthy nodes</string>
+    <string name="breakdown_line">%1$d tested · %2$d failed · %3$d flaky · %4$d unreachable</string>
+    <string name="run_canceled_note">The test was canceled; healthy links found before the cancel were kept.</string>
+    <string name="run_error_prefix">Run failed: %1$s</string>
+    <string name="new_test">New test</string>
+    <string name="copy_links">Copy links</string>
+    <string name="share_links">Share healthy links</string>
+    <string name="copied_links">Healthy links copied</string>
+
+    <string name="live_traffic_title">Live traffic</string>
+    <string name="live_traffic_subtitle">%1$d active connections</string>
+    <string name="download_label">Download</string>
+    <string name="upload_label">Upload</string>
+    <string name="total_traffic">Total %1$s</string>
+    <string name="total_traffic_short">Total %1$s</string>
+    <string name="traffic_idle_hint">No traffic through the tunnel yet. Open a website, or reconnect if the counters stay at zero.</string>
+    <string name="exit_ip_label">Exit IP</string>
+    <string name="exit_ip_checking">Checking…</string>
+    <string name="exit_ip_latency">%1$d ms</string>
+    <string name="exit_ip_retry">Check again</string>
+    <string name="exit_check_failed">Exit check failed</string>
+
+    <string name="tunnel_connect">Connect</string>
+    <string name="tunnel_connect_desc">Connect to %1$s</string>
+    <string name="tunnel_connecting">Connecting…</string>
+    <string name="tunnel_connected">Connected</string>
+    <string name="tunnel_connecting_to">Connecting to %1$s…</string>
+    <string name="tunnel_failed">VPN failed: %1$s</string>
+    <string name="tunnel_failed_hint">Tap to try again</string>
+    <string name="tunnel_dismiss">Dismiss</string>
+    <string name="tunnel_disconnect">Disconnect</string>
+    <string name="tunnel_notification_title">v2pingo VPN</string>
+    <string name="tunnel_channel_name">VPN tunnel</string>
+
+    <string name="scan_title">Scan servers</string>
+    <string name="scan_loading">Loading sources…</string>
+    <string name="scan_loading_hint">Default sources load automatically</string>
+    <string name="scan_links_found">%1$d links found in the sources</string>
+    <string name="scan_types_title">Config types</string>
+    <string name="scan_starting">Starting scan…</string>
+    <string name="refresh_sources">Refresh sources</string>
+    <string name="scan_retry">Try again</string>
+    <string name="add_new_config">Add new config</string>
+    <string name="add_new_config_short">Add</string>
+    <string name="my_sources_title">My sources</string>
+    <string name="my_sources_empty">No personal links added yet</string>
+    <string name="my_sources_count">%1$d personal links</string>
+    <string name="my_sources_edit">Edit</string>
+    <string name="default_off_hint">Default sources are off; only your own links are scanned.</string>
+    <string name="add_config_title">Add new config</string>
+    <string name="add_config_body">Enter subscription URLs or config links, one per line. They are added to the default sources.</string>
+    <string name="add_config_excluded_hint">This version scans VMess, VLESS, Trojan, Shadowsocks and SOCKS. WireGuard and Hysteria2 links are ignored.</string>
+    <string name="add_config_placeholder" translatable="false">https://example.com/sub.txt\nvless://...\nsocks5://1.2.3.4:1080</string>
+    <string name="add_config_save">Save and scan</string>
+    <string name="clear_button">Clear</string>
+    <string name="include_defaults_label">Default sources</string>
+    <string name="include_defaults_hint">The bundled default sources are fetched automatically</string>
+    <string name="crash_notice">The last run stopped with an error: %1$s</string>
+
+    <string name="paste_button">Paste</string>
+
+    <string name="advanced_settings">Test settings</string>
+    <string name="settings_title">Test settings</string>
+    <string name="settings_done">Done</string>
+    <string name="target_label">Test URL</string>
+    <string name="concurrency_label">Concurrency</string>
+    <string name="timeout_label">Timeout (s)</string>
+    <string name="attempts_label">Probes</string>
+    <string name="min_success_label">Min success</string>
+    <string name="batch_size_label">Batch size</string>
+    <string name="geo_attribution">GeoIP data by DB-IP (db-ip.com), CC BY 4.0</string>
+
+    <string name="types_found_suffix">links found in your sources</string>
+    <string name="warnings_prefix">Warning: %1$s</string>
+    <string name="no_types_found">No supported config was found.</string>
+    <string name="empty_types_body">Edit the sources or try another subscription.</string>
+    <string name="select_all">All</string>
+    <string name="select_none">None</string>
+    <string name="type_count">%1$d links</string>
+    <string name="start_test_count">Start test (%1$d)</string>
+    <string name="back">Back</string>
+    <string name="select_type_required">Pick at least one config type.</string>
+
+    <string name="running_title">Testing</string>
+    <string name="running_target">Target: %1$s</string>
+    <string name="tested_of">%1$d of %2$d</string>
+    <string name="healthy_so_far">%1$d healthy of %2$d tested</string>
+    <string name="live_results_title">Healthy nodes</string>
+    <string name="live_empty">No healthy node yet. The first result will appear here.</string>
+    <string name="core_errors_line">Core errors: %1$d</string>
+    <string name="cancel_test">Cancel test</string>
+    <string name="canceling">Cancelling…</string>
+    <string name="phase_preparing">Preparing sources…</string>
+    <string name="phase_testing">Testing…</string>
+    <string name="phase_done">Done</string>
+    <string name="phase_canceled">Canceled</string>
+    <string name="phase_error">Failed</string>
+    <string name="healthy_label">Healthy</string>
+    <string name="dead_label">Failed</string>
+    <string name="flaky_label">Flaky</string>
+    <string name="unreachable_label">Unreachable</string>
+
+    <string name="cancel">Cancel</string>
+    <string name="notification_channel_name">Test run</string>
+    <string name="notification_title">v2pingo test running</string>
+    <string name="notification_progress">%1$d of %2$d tested, %3$d healthy</string>
+
+    <string name="error_no_sources">Enter at least one subscription URL or share link.</string>
+    <string name="error_target_url">Test URL must start with http:// or https://.</string>
+    <string name="error_concurrency">Concurrency must be between 1 and 200.</string>
+    <string name="error_timeout">Timeout must be between 1 and 300 seconds.</string>
+    <string name="error_attempts">Probes must be between 1 and 10.</string>
+    <string name="error_min_success">Minimum success rate must be greater than 0 and at most 1.</string>
+    <string name="error_batch_size">Batch size must be between 100 and 5000.</string>
+    <string name="error_unknown">Unknown error</string>
+</resources>

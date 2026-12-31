@@ -15,8 +15,22 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box"
-	"github.com/sagernet/sing-box/include"
+	"github.com/sagernet/sing-box/adapter/certificate"
+	"github.com/sagernet/sing-box/adapter/endpoint"
+	"github.com/sagernet/sing-box/adapter/inbound"
+	"github.com/sagernet/sing-box/adapter/outbound"
+	"github.com/sagernet/sing-box/adapter/service"
+	"github.com/sagernet/sing-box/dns"
+	"github.com/sagernet/sing-box/dns/transport/local"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing-box/protocol/direct"
+	"github.com/sagernet/sing-box/protocol/hysteria2"
+	"github.com/sagernet/sing-box/protocol/shadowsocks"
+	"github.com/sagernet/sing-box/protocol/socks"
+	"github.com/sagernet/sing-box/protocol/trojan"
+	"github.com/sagernet/sing-box/protocol/vless"
+	"github.com/sagernet/sing-box/protocol/vmess"
+	"github.com/sagernet/sing-box/protocol/wireguard"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 
@@ -25,8 +39,12 @@ import (
 
 // DefaultTargetURL is the end-to-end verification target used unless the -url
 // flag overrides it: a plain HTTPS GET against it must succeed for a proxy
-// config to count as healthy.
-const DefaultTargetURL = "https://cloudflare.com"
+// config to count as healthy. It is a captive-portal style 204 endpoint, so
+// there is no redirect and no body to download; a site homepage would double
+// the round trips (redirect + second TLS handshake) and inflate every latency.
+// The host is still a cloudflare.com subdomain, so the speed test keeps
+// selecting the Cloudflare speed endpoints automatically.
+const DefaultTargetURL = "https://cp.cloudflare.com/generate_204"
 
 const (
 	// DefaultAttempts is the number of independent HTTP probes run against each
@@ -35,6 +53,9 @@ const (
 	DefaultAttempts = 3
 	// MaxAttempts bounds the probe count per configuration.
 	MaxAttempts = 10
+	// MaxConcurrency is the documented upper bound (and the default) for the
+	// number of configs tested at the same time.
+	MaxConcurrency = 200
 	// DefaultMinSuccessRate is the minimum share of HTTP 2xx probes required
 	// for a node to count as healthy (and therefore be saved). With the default
 	// three probes, 0.5 requires a majority (2/3) so one dropped probe on a
@@ -112,15 +133,35 @@ func (o TestOptions) normalized() TestOptions {
 	return o
 }
 
+// CreateBoxContext registers only the sing-box components v2pingo needs: the
+// seven supported outbounds/endpoint and the local DNS transport required by
+// the router. Unlike include.Context it leaves out TUN, ACME, Tailscale,
+// OpenVPN and the other services, which keeps the binary (and the mobile
+// library built from this package) much smaller.
 func CreateBoxContext(ctx context.Context) context.Context {
+	outboundRegistry := outbound.NewRegistry()
+	direct.RegisterOutbound(outboundRegistry)
+	socks.RegisterOutbound(outboundRegistry)
+	shadowsocks.RegisterOutbound(outboundRegistry)
+	vmess.RegisterOutbound(outboundRegistry)
+	trojan.RegisterOutbound(outboundRegistry)
+	vless.RegisterOutbound(outboundRegistry)
+	hysteria2.RegisterOutbound(outboundRegistry)
+
+	endpointRegistry := endpoint.NewRegistry()
+	wireguard.RegisterEndpoint(endpointRegistry)
+
+	dnsRegistry := dns.NewTransportRegistry()
+	local.RegisterTransport(dnsRegistry)
+
 	return box.Context(
 		ctx,
-		include.InboundRegistry(),
-		include.OutboundRegistry(),
-		include.EndpointRegistry(),
-		include.DNSTransportRegistry(),
-		include.ServiceRegistry(),
-		include.CertificateProviderRegistry(),
+		inbound.NewRegistry(),
+		outboundRegistry,
+		endpointRegistry,
+		dnsRegistry,
+		service.NewRegistry(),
+		certificate.NewRegistry(),
 	)
 }
 
@@ -241,9 +282,16 @@ func TestProxyWithOptions(parent context.Context, cfg types.ProxyConfig, rawOpts
 				wg.Add(1)
 				go func(attempt int, timeout time.Duration) {
 					defer wg.Done()
+					out := probeOutcome{}
+					defer func() {
+						if r := recover(); r != nil {
+							out = probeOutcome{err: fmt.Errorf("panic while probing: %v", r)}
+						}
+						ch <- outcomeAt{attempt: attempt, out: out}
+					}()
 					attemptCtx, cancelAttempt := context.WithTimeout(probeCtx, timeout)
 					defer cancelAttempt()
-					ch <- outcomeAt{attempt: attempt, out: executeProbe(attemptCtx, client, opts.TargetURL)}
+					out = executeProbe(attemptCtx, client, opts.TargetURL)
 				}(attempt, timeout)
 			}
 			wg.Wait()
@@ -409,8 +457,12 @@ type probeOutcome struct {
 	reqErr  error
 }
 
-// executeProbe performs one GET against targetURL through client and reads
-// only the first 4 KiB of a 2xx body, like the original single-probe path.
+// executeProbe performs one GET against targetURL through client. The
+// reported latency is the time until the response headers arrive (TTFB): that
+// is the proxy's round trip plus the target handshake, and it does not grow
+// with the size or load speed of the target's page. The first 4 KiB of a 2xx
+// body is still read to prove data flows, but transfer time is not part of the
+// reported latency.
 func executeProbe(ctx context.Context, client *http.Client, targetURL string) probeOutcome {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
@@ -431,9 +483,8 @@ func executeProbe(ctx context.Context, client *http.Client, targetURL string) pr
 		}
 	}
 	_ = resp.Body.Close()
-	latency := time.Since(start)
 	if status >= 200 && status < 300 && bodyErr == nil {
-		return probeOutcome{success: true, status: status, latency: latency, ttfb: ttfb}
+		return probeOutcome{success: true, status: status, latency: ttfb, ttfb: ttfb}
 	}
 	if bodyErr != nil {
 		return probeOutcome{status: status, err: bodyErr}
@@ -480,7 +531,15 @@ func newProxyHTTPClient(parent context.Context, cfg types.ProxyConfig, handshake
 	}
 
 	transport := &http.Transport{
-		DialContext: func(dc context.Context, network, addr string) (net.Conn, error) {
+		DialContext: func(dc context.Context, network, addr string) (conn net.Conn, err error) {
+			// http.Transport dials on its own goroutines, where a panic in a
+			// protocol implementation would take the whole process down.
+			defer func() {
+				if r := recover(); r != nil {
+					conn = nil
+					err = fmt.Errorf("panic while dialing through proxy: %v", r)
+				}
+			}()
 			destination := M.ParseSocksaddr(addr)
 			return dialer.DialContext(dc, network, destination)
 		},
@@ -651,25 +710,7 @@ func RunPoolWithOptions(ctx context.Context, configs []types.ProxyConfig, concur
 					if !ok {
 						return
 					}
-					// Phase 1 (method A): cheap TCP dial without a box.
-					// Dead nodes fail here and never pay box.New/Start + HTTP cost.
-					if err := TCPPrecheck(ctx, cfg, preTimeout); err != nil {
-						res := types.TestResult{
-							Config:      cfg,
-							Success:     false,
-							Error:       err,
-							Quality:     types.QualityUnreachable,
-							FailureKind: "precheck",
-							LastError:   err.Error(),
-						}
-						select {
-						case <-ctx.Done():
-							return
-						case results <- res:
-						}
-						continue
-					}
-					res := TestProxyWithOptions(ctx, cfg, opts)
+					res := safeTestConfig(ctx, cfg, opts, preTimeout)
 					select {
 					case <-ctx.Done():
 						return
@@ -699,4 +740,36 @@ drain:
 			}
 		}
 	}
+}
+
+// safeTestConfig runs precheck and the HTTP probes for one config, turning a
+// panic from any protocol implementation into a regular failed result: one
+// malformed node from a public subscription must never crash the app.
+func safeTestConfig(ctx context.Context, cfg types.ProxyConfig, opts TestOptions, preTimeout time.Duration) (res types.TestResult) {
+	defer func() {
+		if r := recover(); r != nil {
+			res = types.TestResult{
+				Config:      cfg,
+				Success:     false,
+				Error:       fmt.Errorf("panic while testing config: %v", r),
+				Quality:     types.QualityCoreError,
+				FailureKind: "panic",
+				CoreError:   true,
+				LastError:   fmt.Sprintf("panic: %v", r),
+			}
+		}
+	}()
+	// Phase 1 (method A): cheap TCP dial without a box.
+	// Dead nodes fail here and never pay box.New/Start + HTTP cost.
+	if err := TCPPrecheck(ctx, cfg, preTimeout); err != nil {
+		return types.TestResult{
+			Config:      cfg,
+			Success:     false,
+			Error:       err,
+			Quality:     types.QualityUnreachable,
+			FailureKind: "precheck",
+			LastError:   err.Error(),
+		}
+	}
+	return TestProxyWithOptions(ctx, cfg, opts)
 }

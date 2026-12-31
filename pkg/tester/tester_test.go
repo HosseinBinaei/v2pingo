@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,7 @@ import (
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json/badoption"
 
+	"v2pingo/pkg/parser"
 	"v2pingo/pkg/types"
 )
 
@@ -28,11 +30,68 @@ func TestCreateBoxContext(t *testing.T) {
 	}
 }
 
+// The trimmed box context registers only the sing-box components v2pingo
+// uses; every supported protocol must still build a box and resolve its
+// dialer through that registry.
+func TestCreateBoxContextRegistersSupportedProtocols(t *testing.T) {
+	vmessJSON := base64.StdEncoding.EncodeToString([]byte(`{"v":"2","add":"127.0.0.1","port":443,"id":"11111111-2222-3333-4444-555555555555","net":"tcp"}`))
+	ssUser := base64.StdEncoding.EncodeToString([]byte("aes-256-gcm:secret"))
+	links := []string{
+		"vless://11111111-2222-3333-4444-555555555555@127.0.0.1:443?security=tls#vless",
+		"vmess://" + vmessJSON,
+		"trojan://secret@127.0.0.1:443?security=tls#trojan",
+		"ss://" + ssUser + "@127.0.0.1:8388#ss",
+		"socks5://127.0.0.1:1080#socks",
+		"hysteria2://secret@127.0.0.1:443?sni=example.com#hy2",
+		"wireguard://" + randomWireGuardKey(t) + "@127.0.0.1:51820?publickey=" + url.QueryEscape(randomWireGuardKey(t)) + "&address=10.0.0.2/32#wg",
+	}
+	for _, raw := range links {
+		cfg, err := parser.ParseAndConvert(raw, 1)
+		if err != nil {
+			t.Fatalf("ParseAndConvert(%q): %v", raw, err)
+		}
+		_, cleanup, err := newProxyHTTPClient(context.Background(), *cfg, time.Second)
+		if err != nil {
+			t.Errorf("protocol %s: building the box failed: %v", cfg.Protocol, err)
+			continue
+		}
+		cleanup()
+	}
+}
+
 // TestDefaultTargetURL locks the verification target every run uses unless
-// -url overrides it: an HTTPS URL that answers plain GETs worldwide.
+// -url overrides it: a redirect-free 204 HTTPS endpoint that answers plain
+// GETs worldwide (a homepage redirect doubled every probe's round trips).
 func TestDefaultTargetURL(t *testing.T) {
-	if DefaultTargetURL != "https://cloudflare.com" {
-		t.Errorf("DefaultTargetURL = %q, want %q", DefaultTargetURL, "https://cloudflare.com")
+	if DefaultTargetURL != "https://cp.cloudflare.com/generate_204" {
+		t.Errorf("DefaultTargetURL = %q, want %q", DefaultTargetURL, "https://cp.cloudflare.com/generate_204")
+	}
+}
+
+// Latency is the time until the response headers arrive; downloading the body
+// is only a data-flow check and must not make a node look slow.
+func TestProbeLatencyIsTimeToHeaders(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		time.Sleep(350 * time.Millisecond)
+		_, _ = w.Write([]byte("body arrives later"))
+	}))
+	defer srv.Close()
+
+	opts := DefaultTestOptions(srv.URL, 5*time.Second)
+	opts.Attempts = 1
+	res := TestProxyWithOptions(context.Background(), directTestConfig(), opts)
+	if !res.Success || res.Successes != 1 {
+		t.Fatalf("expected the slow-body probe to succeed, got %+v", res)
+	}
+	if res.Latency >= 250*time.Millisecond {
+		t.Fatalf("latency must be time to headers, got %v for a body delayed by 350ms", res.Latency)
+	}
+	if res.TTFB != res.Latency {
+		t.Fatalf("TTFB and latency should describe the same instant, got ttfb=%v latency=%v", res.TTFB, res.Latency)
 	}
 }
 
@@ -276,6 +335,7 @@ func TestTestProxyWireGuardEndpoint(t *testing.T) {
 		"not found in box",
 		"unknown endpoint type",
 		"missing endpoint registry",
+		"not included in this build",
 	} {
 		if strings.Contains(res.Error.Error(), configError) {
 			t.Errorf("unexpected endpoint configuration error: %v", res.Error)

@@ -34,3 +34,6 @@ desktop.ini
 
 # Internal design notes (not part of the public release)
 docs/superpowers/
+
+# GeoIP country databases, downloaded by the Android workflow (DB-IP, CC BY 4.0)
+android/app/src/main/assets/geoip-v*.mmdb

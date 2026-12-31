@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">v2pingo</string>
+    <string name="tagline">سریع، خصوصی، مطمئن</string>
+
+    <string name="tab_home">خانه</string>
+    <string name="tab_servers">سرورها</string>
+
+    <string name="status_connected">متصل</string>
+    <string name="status_connecting">در حال اتصال</string>
+    <string name="status_disconnected">قطع</string>
+    <string name="status_failed">اتصال ناموفق</string>
+    <string name="tap_to_connect_hint">برای اتصال به سرور انتخاب‌شده ضربه بزن</string>
+    <string name="no_servers_short_hint">برای شروع، اول سرورها را تست کن</string>
+    <string name="selected_server">سرور انتخاب‌شده</string>
+    <string name="change_server">تغییر سرور</string>
+    <string name="server_selected_desc">انتخاب‌شده</string>
+
+    <string name="no_servers_title">هنوز سروری نداری</string>
+    <string name="no_servers_body">منابع را دریافت و سرورها را تست کن تا نودهای سالم برای اتصال یک‌ضربه‌ای اینجا جمع شوند.</string>
+    <string name="start_testing">شروع تست</string>
+    <string name="test_again">تست دوباره</string>
+    <string name="all_servers">همهٔ سرورها</string>
+
+    <string name="servers_title">سرورها</string>
+    <string name="servers_subtitle">%1$d نود سالم · مرتب بر اساس تأخیر</string>
+    <string name="servers_subtitle_empty">نودهای سالم بعد از تست اینجا نمایش داده می‌شوند</string>
+    <string name="results_list_title">همهٔ سرورها</string>
+    <string name="best_latency">سریع‌ترین · %1$d میلی‌ثانیه</string>
+    <string name="healthy_nodes_unit">نود سالم</string>
+    <string name="breakdown_line">%1$d تست‌شده · %2$d ناموفق · %3$d ناپایدار · %4$d غیرقابل‌دسترس</string>
+    <string name="run_canceled_note">تست لغو شد؛ لینک‌های سالمِ پیدا‌شده تا لحظهٔ لغو نگه داشته شدند.</string>
+    <string name="run_error_prefix">اجرا با خطا متوقف شد: %1$s</string>
+    <string name="new_test">تست جدید</string>
+    <string name="copy_links">کپی لینک‌ها</string>
+    <string name="share_links">اشتراک‌گذاری لینک‌های سالم</string>
+    <string name="copied_links">لینک‌های سالم کپی شد</string>
+
+    <string name="live_traffic_title">ترافیک زنده</string>
+    <string name="live_traffic_subtitle">%1$d اتصال فعال</string>
+    <string name="download_label">دانلود</string>
+    <string name="upload_label">آپلود</string>
+    <string name="total_traffic">مجموع %1$s</string>
+    <string name="total_traffic_short">مجموع %1$s</string>
+    <string name="traffic_idle_hint">هنوز ترافیکی از تونل عبور نکرده؛ یک سایت باز کن یا اگر شمارنده صفر ماند، دوباره وصل شو.</string>
+    <string name="exit_ip_label">IP خروجی</string>
+    <string name="exit_ip_checking">در حال بررسی…</string>
+    <string name="exit_ip_latency">%1$d میلی‌ثانیه</string>
+    <string name="exit_ip_retry">بررسی دوباره</string>
+    <string name="exit_check_failed">بررسی IP خروجی ناموفق بود</string>
+
+    <string name="tunnel_connect">اتصال</string>
+    <string name="tunnel_connect_desc">اتصال به %1$s</string>
+    <string name="tunnel_connecting">در حال اتصال…</string>
+    <string name="tunnel_connected">متصل شد</string>
+    <string name="tunnel_connecting_to">در حال اتصال به %1$s…</string>
+    <string name="tunnel_failed">خطای اتصال: %1$s</string>
+    <string name="tunnel_failed_hint">برای تلاش دوباره ضربه بزن</string>
+    <string name="tunnel_dismiss">بستن</string>
+    <string name="tunnel_disconnect">قطع اتصال</string>
+    <string name="tunnel_notification_title">VPN v2pingo</string>
+    <string name="tunnel_channel_name">تونل VPN</string>
+
+    <string name="scan_title">اسکن سرورها</string>
+    <string name="scan_loading">در حال بارگذاری منابع…</string>
+    <string name="scan_loading_hint">منابع پیش‌فرض به‌صورت خودکار بارگذاری می‌شوند</string>
+    <string name="scan_links_found">%1$d لینک در منابع پیدا شد</string>
+    <string name="scan_types_title">نوع کانفیگ‌ها</string>
+    <string name="scan_starting">در حال شروع اسکن…</string>
+    <string name="refresh_sources">بروزرسانی منابع</string>
+    <string name="scan_retry">تلاش دوباره</string>
+    <string name="add_new_config">افزودن کانفیگ جدید</string>
+    <string name="add_new_config_short">افزودن</string>
+    <string name="my_sources_title">منابع شخصی</string>
+    <string name="my_sources_empty">هنوز لینک شخصی اضافه نکرده‌ای</string>
+    <string name="my_sources_count">%1$d لینک شخصی</string>
+    <string name="my_sources_edit">ویرایش</string>
+    <string name="default_off_hint">منابع پیش‌فرض خاموش است؛ فقط لینک‌های شخصی اسکن می‌شوند.</string>
+    <string name="add_config_title">افزودن کانفیگ جدید</string>
+    <string name="add_config_body">لینک سابسکریپشن یا کانفیگ‌ها را وارد کن؛ هر خط یک لینک. این موارد به منابع پیش‌فرض اضافه می‌شوند.</string>
+    <string name="add_config_excluded_hint">در این نسخه VMess، VLESS، Trojan، Shadowsocks و SOCKS اسکن می‌شوند؛ لینک‌های WireGuard و Hysteria2 نادیده گرفته می‌شوند.</string>
+    <string name="add_config_save">ذخیره و اسکن</string>
+    <string name="clear_button">پاک‌کردن</string>
+    <string name="include_defaults_label">منابع پیش‌فرض</string>
+    <string name="include_defaults_hint">منابع داخلی اپ به‌صورت خودکار بررسی می‌شوند</string>
+    <string name="crash_notice">اجرای قبلی با خطا متوقف شد: %1$s</string>
+
+    <string name="paste_button">چسباندن</string>
+
+    <string name="advanced_settings">تنظیمات تست</string>
+    <string name="settings_title">تنظیمات تست</string>
+    <string name="settings_done">انجام شد</string>
+    <string name="target_label">آدرس تست</string>
+    <string name="concurrency_label">هم‌روندی</string>
+    <string name="timeout_label">مهلت (ثانیه)</string>
+    <string name="attempts_label">تعداد پروپ</string>
+    <string name="min_success_label">حداقل موفقیت</string>
+    <string name="batch_size_label">اندازهٔ بچ</string>
+    <string name="geo_attribution">دادهٔ موقعیت جغرافیایی از DB-IP (db-ip.com) با مجوز CC BY 4.0</string>
+
+    <string name="types_found_suffix">لینک در منابع پیدا شد</string>
+    <string name="warnings_prefix">هشدار: %1$s</string>
+    <string name="no_types_found">هیچ کانفیگ پشتیبانی‌شده‌ای پیدا نشد.</string>
+    <string name="empty_types_body">منابع را ویرایش کن یا اشتراک دیگری را امتحان کن.</string>
+    <string name="select_all">همه</string>
+    <string name="select_none">هیچ‌کدام</string>
+    <string name="type_count">%1$d لینک</string>
+    <string name="start_test_count">شروع تست (%1$d)</string>
+    <string name="back">بازگشت</string>
+    <string name="select_type_required">حداقل یک نوع کانفیگ انتخاب کن.</string>
+
+    <string name="running_title">در حال تست</string>
+    <string name="running_target">هدف: %1$s</string>
+    <string name="tested_of">%1$d از %2$d</string>
+    <string name="healthy_so_far">%1$d سالم از %2$d تست‌شده</string>
+    <string name="live_results_title">نودهای سالم</string>
+    <string name="live_empty">هنوز نود سالمی پیدا نشده؛ اولین نتیجه همین‌جا ظاهر می‌شود.</string>
+    <string name="core_errors_line">خطای هسته: %1$d</string>
+    <string name="cancel_test">لغو تست</string>
+    <string name="canceling">در حال لغو…</string>
+    <string name="phase_preparing">در حال آماده‌سازی منابع…</string>
+    <string name="phase_testing">در حال تست…</string>
+    <string name="phase_done">تمام شد</string>
+    <string name="phase_canceled">لغو شد</string>
+    <string name="phase_error">خطا</string>
+    <string name="healthy_label">سالم</string>
+    <string name="dead_label">ناموفق</string>
+    <string name="flaky_label">ناپایدار</string>
+    <string name="unreachable_label">غیرقابل‌دسترس</string>
+
+    <string name="cancel">لغو</string>
+    <string name="notification_channel_name">اجرای تست</string>
+    <string name="notification_title">تست v2pingo در حال اجراست</string>
+    <string name="notification_progress">%1$d از %2$d تست‌شده، %3$d سالم</string>
+
+    <string name="error_no_sources">حداقل یک آدرس اشتراک یا لینک کانفیگ وارد کن.</string>
+    <string name="error_target_url">آدرس تست باید با http:// یا https:// شروع شود.</string>
+    <string name="error_concurrency">هم‌روندی باید بین ۱ تا ۲۰۰ باشد.</string>
+    <string name="error_timeout">مهلت زمانی باید بین ۱ تا ۳۰۰ ثانیه باشد.</string>
+    <string name="error_attempts">تعداد پروپ باید بین ۱ تا ۱۰ باشد.</string>
+    <string name="error_min_success">حداقل نرخ موفقیت باید بزرگ‌تر از ۰ و حداکثر ۱ باشد.</string>
+    <string name="error_batch_size">اندازهٔ بچ باید بین ۱۰۰ تا ۵۰۰۰ باشد.</string>
+    <string name="error_unknown">خطای ناشناخته</string>
+</resources>

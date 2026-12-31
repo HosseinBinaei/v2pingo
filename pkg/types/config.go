@@ -1,7 +1,8 @@
 package types
 
 import (
-	"fmt"
+	"net"
+	"strconv"
 	"time"
 
 	"github.com/sagernet/sing-box/option"
@@ -34,8 +35,9 @@ type ProxyConfig struct {
 }
 
 // Target returns the formatted host:port string for the proxy destination.
+// net.JoinHostPort brackets IPv6 literals so the result is dialable.
 func (c ProxyConfig) Target() string {
-	return fmt.Sprintf("%s:%d", c.Host, c.Port)
+	return net.JoinHostPort(c.Host, strconv.Itoa(int(c.Port)))
 }
 
 // TestResult represents the outcome of an end-to-end connectivity test for a proxy node.
