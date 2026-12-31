@@ -23,6 +23,10 @@ import (
 // URLs to test, one URL per line.
 const DefaultSubscriptionFile = "sub-input.txt"
 
+// maxSubscriptionBytes bounds the downloaded payload size accepted from one
+// subscription source, so a huge or hostile response cannot exhaust memory.
+const maxSubscriptionBytes = 32 << 20
+
 // LoadSubscriptionFile reads subscription URLs from a plain-text file, one URL
 // per line. Blank lines and lines starting with '#' are ignored and duplicate
 // URLs are removed while their original order is preserved.
@@ -273,9 +277,14 @@ func fetchPayload(ctx context.Context, client *http.Client, normURL string) ([]b
 		return nil, fmt.Errorf("subscription %s returned status %d", normURL, resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	// Read one byte past the cap so an oversized payload is detected without
+	// buffering the whole response.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSubscriptionBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response body for %s: %w", normURL, err)
+	}
+	if len(body) > maxSubscriptionBytes {
+		return nil, fmt.Errorf("subscription %s payload exceeds %d MB", normURL, maxSubscriptionBytes>>20)
 	}
 
 	return body, nil
