@@ -242,7 +242,10 @@ type tunnelTunOptions struct {
 // resolver (through the direct outbound, which is protected) only for
 // resolving the proxy server's domain.
 func buildTunnelOptions(ctx context.Context, node *types.ProxyConfig, bootstrapDNS string) (*option.Options, error) {
-	directOutbound := map[string]any{"type": "direct", "tag": "direct"}
+	// sing-box refuses a DNS detour to an "empty" direct outbound ("detour to
+	// an empty direct outbound makes no sense"), so the direct outbound carries
+	// a neutral dialer option (no TCP keepalive) to be a valid detour target.
+	directOutbound := map[string]any{"type": "direct", "tag": "direct", "disable_tcp_keep_alive": true}
 
 	outbounds := []any{directOutbound}
 	endpoints := []any{}

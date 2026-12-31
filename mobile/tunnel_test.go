@@ -126,6 +126,12 @@ func TestBuildTunnelOptions(t *testing.T) {
 		if len(options.Outbounds) != 2 || options.Outbounds[0].Type != "vless" || options.Outbounds[0].Tag != "proxy" || options.Outbounds[1].Type != "direct" {
 			t.Fatalf("unexpected outbounds: %+v", options.Outbounds)
 		}
+		// The bootstrap DNS server detours to the direct outbound; sing-box
+		// rejects that unless the direct outbound is non-empty.
+		directOptions, ok := options.Outbounds[1].Options.(*option.DirectOutboundOptions)
+		if !ok || !directOptions.DisableTCPKeepAlive {
+			t.Fatalf("direct outbound must be non-empty to serve as a DNS detour: %#v", options.Outbounds[1].Options)
+		}
 		if len(options.Endpoints) != 0 {
 			t.Fatalf("unexpected endpoints: %+v", options.Endpoints)
 		}
@@ -153,6 +159,33 @@ func TestBuildTunnelOptions(t *testing.T) {
 			t.Fatalf("unexpected outbounds for an endpoint node: %+v", options.Outbounds)
 		}
 	})
+}
+
+// Start must get past box creation and the DNS transports and reach the
+// platform's OpenTun; the earlier "detour to an empty direct outbound" failure
+// happened right before that point and is covered by the direct outbound
+// options asserted in TestBuildTunnelOptions.
+func TestTunnelStartReachesPlatformOpenTun(t *testing.T) {
+	fake := &fakePlatform{openTunFn: func(optionsJSON string) (int32, error) {
+		return 0, errors.New("platform-open-tun-called")
+	}}
+	tunnel, err := NewTunnel(`{"rawLink":"vless://11111111-2222-3333-4444-555555555555@example.com:443?security=tls#n","bootstrapDns":["10.0.0.1"]}`, fake)
+	if err != nil {
+		t.Fatalf("NewTunnel error: %v", err)
+	}
+	err = tunnel.Start()
+	if err == nil {
+		t.Fatal("expected Start to fail without a real TUN")
+	}
+	if !strings.Contains(err.Error(), "platform-open-tun-called") {
+		t.Fatalf("Start must reach OpenTun without earlier config errors, got: %v", err)
+	}
+	if tunnel.Running() {
+		t.Error("a failed Start must not leave the tunnel running")
+	}
+	if err := tunnel.Stop(); err != nil {
+		t.Errorf("Stop after a failed Start must be a no-op, got %v", err)
+	}
 }
 
 func TestTunnelPlatformOpenInterfacePassesOptions(t *testing.T) {
