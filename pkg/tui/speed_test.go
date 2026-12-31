@@ -634,8 +634,8 @@ func TestModel_SpeedDoneOffersPasteForSpeedResults(t *testing.T) {
 	if !done.pasteForSpeed || done.pasteFile != doneMsg.ResultsFile {
 		t.Fatalf("expected pending speed-results paste for %q, got forSpeed=%v file=%q", doneMsg.ResultsFile, done.pasteForSpeed, done.pasteFile)
 	}
-	if view := done.View(); !strings.Contains(view, paste.Prompt) {
-		t.Fatalf("expected paste question in done view:\n%s", view)
+	if view := done.View(); !strings.Contains(view, paste.PromptFor("https://paste.example/")) {
+		t.Fatalf("expected paste question for the custom endpoint in done view:\n%s", view)
 	}
 
 	uploading, cmd := done.Update(key("y"))

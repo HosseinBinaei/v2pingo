@@ -254,8 +254,8 @@ func TestCLIIntegrationPastesResults(t *testing.T) {
 	}
 	outStr := string(out)
 
-	if !strings.Contains(outStr, "Upload the saved results to a paste service") {
-		t.Errorf("expected the paste confirmation prompt, got:\n%s", outStr)
+	if !strings.Contains(outStr, "Upload results to "+pasteSrv.URL+"? [y/N]: ") {
+		t.Errorf("expected the paste confirmation prompt naming the custom endpoint, got:\n%s", outStr)
 	}
 	if !strings.Contains(outStr, "Paste link: https://paste.rs/xyz789") {
 		t.Errorf("expected the paste link to be printed, got:\n%s", outStr)
@@ -693,6 +693,98 @@ func TestCLIDefaultTargetURL(t *testing.T) {
 	}
 }
 
+func TestResolveResultsFiles(t *testing.T) {
+	resultsFile, checkpointFile, err := resolveResultsFiles("")
+	if err != nil {
+		t.Fatalf("fresh run must not fail: %v", err)
+	}
+	if filepath.Dir(resultsFile) != "results" || !strings.HasPrefix(filepath.Base(resultsFile), "results_") || !strings.HasSuffix(resultsFile, ".md") {
+		t.Errorf("unexpected default results file %q", resultsFile)
+	}
+	if checkpointFile != resultsFile+".checkpoint" {
+		t.Errorf("checkpoint file = %q, want %q", checkpointFile, resultsFile+".checkpoint")
+	}
+
+	existing := filepath.Join(t.TempDir(), "results_custom.md")
+	if err := os.WriteFile(existing, []byte("vless://x\n"), 0644); err != nil {
+		t.Fatalf("failed to write results file: %v", err)
+	}
+	gotResults, gotCheckpoint, err := resolveResultsFiles(existing)
+	if err != nil {
+		t.Fatalf("resuming an existing results file must not fail: %v", err)
+	}
+	if gotResults != existing || gotCheckpoint != existing+".checkpoint" {
+		t.Errorf("resume paths = (%q, %q), want (%q, %q)", gotResults, gotCheckpoint, existing, existing+".checkpoint")
+	}
+
+	if _, _, err := resolveResultsFiles(filepath.Join(t.TempDir(), "missing.md")); err == nil {
+		t.Fatal("expected an error for a missing resume results file")
+	}
+}
+
+// TestCLIIntegrationResume verifies that -resume reuses the given results file
+// and its checkpoint: a run whose checkpoint already covers every batch tests
+// nothing, appends nothing and creates no fresh results file.
+func TestCLIIntegrationResume(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "vless://00000000-0000-0000-0000-000000000000@127.0.0.1:1080?type=tcp#TestVLESS\n")
+	}))
+	defer ts.Close()
+
+	binPath := pasteTestBinary(t, "v2pingo_resume_test.exe")
+
+	tmpDir := t.TempDir()
+	resumeFile := filepath.Join(tmpDir, "results_20260101_000000.md")
+	if err := os.WriteFile(resumeFile, []byte("vless://existing@127.0.0.1:1080#kept\n"), 0644); err != nil {
+		t.Fatalf("failed to write resume results file: %v", err)
+	}
+	if err := os.WriteFile(resumeFile+".checkpoint", []byte("1"), 0644); err != nil {
+		t.Fatalf("failed to write checkpoint file: %v", err)
+	}
+
+	cmd := exec.Command(binPath,
+		"-default-subs=false",
+		"-sub", ts.URL,
+		"-resume", resumeFile,
+		"-c", "2",
+		"-timeout", "1s",
+		"-paste=false",
+		"-cache=false",
+	)
+	cmd.Dir = tmpDir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("binary execution failed: %v\nOutput: %s", err, string(out))
+	}
+	outStr := string(out)
+	if !strings.Contains(outStr, "Healthy links appended to "+resumeFile) {
+		t.Errorf("output does not report the resumed results file: %s", outStr)
+	}
+	if !strings.Contains(outStr, "Tested:        0") {
+		t.Errorf("resumed run must test nothing when the checkpoint is complete: %s", outStr)
+	}
+	data, err := os.ReadFile(resumeFile)
+	if err != nil {
+		t.Fatalf("failed to read resume results file: %v", err)
+	}
+	if string(data) != "vless://existing@127.0.0.1:1080#kept\n" {
+		t.Errorf("resume results file must stay untouched, got %q", string(data))
+	}
+	if _, err := os.Stat(filepath.Join(tmpDir, "results")); !os.IsNotExist(err) {
+		t.Errorf("resumed run must not create a fresh results directory, stat err: %v", err)
+	}
+
+	// A missing resume file must fail before any fetch happens.
+	missing := filepath.Join(tmpDir, "nope.md")
+	out, err = exec.Command(binPath, "-default-subs=false", "-resume", missing, "-paste=false", "-cache=false").CombinedOutput()
+	if err == nil {
+		t.Fatalf("expected -resume with a missing file to fail:\n%s", string(out))
+	}
+	if !strings.Contains(string(out), "resume results file") {
+		t.Errorf("expected a resume error message, got:\n%s", string(out))
+	}
+}
+
 func TestParseTypesFlag(t *testing.T) {
 	if got, err := parseTypesFlag(""); err != nil || got != nil {
 		t.Errorf("empty flag must disable filtering, got (%v, %v)", got, err)
@@ -813,31 +905,54 @@ func TestVersionFlagIntegration(t *testing.T) {
 	}
 }
 
+// TestCLIRejectsOutOfRangeConcurrency pins the documented 1..200 range of the
+// -c flag: out-of-range values must fail before any fetch or test work starts.
+func TestCLIRejectsOutOfRangeConcurrency(t *testing.T) {
+	binPath := pasteTestBinary(t, "v2pingo_concurrency_test.exe")
+
+	for _, value := range []string{"0", "-1", strconv.Itoa(tester.MaxConcurrency + 1)} {
+		cmd := exec.Command(binPath, "-default-subs=false", "-c", value, "-paste=false", "-cache=false")
+		out, err := cmd.CombinedOutput()
+		if err == nil {
+			t.Fatalf("-c %s unexpectedly succeeded:\n%s", value, string(out))
+		}
+		if !strings.Contains(string(out), "concurrency must be between 1 and 200") {
+			t.Errorf("-c %s: expected the concurrency range error, got:\n%s", value, string(out))
+		}
+	}
+}
+
 func TestValidateTestFlags(t *testing.T) {
-	if err := validateTestFlags(3, 0.8, 8*time.Second, 1<<20, 256<<10); err != nil {
-		t.Fatalf("expected valid defaults, got: %v", err)
+	for _, concurrency := range []int{1, tester.MaxConcurrency} {
+		if err := validateTestFlags(concurrency, 3, 0.8, 8*time.Second, 1<<20, 256<<10); err != nil {
+			t.Fatalf("expected valid flags with concurrency %d, got: %v", concurrency, err)
+		}
 	}
 	cases := []struct {
 		name         string
+		concurrency  int
 		attempts     int
 		minSuccess   float64
 		speedTimeout time.Duration
 		downBytes    int64
 		upBytes      int64
 	}{
-		{"attempts zero", 0, 0.8, time.Second, 1, 1},
-		{"attempts too many", 11, 0.8, time.Second, 1, 1},
-		{"min-success zero", 3, 0, time.Second, 1, 1},
-		{"min-success above one", 3, 1.1, time.Second, 1, 1},
-		{"speed timeout zero", 3, 0.8, 0, 1, 1},
-		{"download size zero", 3, 0.8, time.Second, 0, 1},
-		{"download size above max", 3, 0.8, time.Second, tester.MaxSpeedDownloadBytes + 1, 1},
-		{"upload size negative", 3, 0.8, time.Second, 1, -1},
-		{"upload size above max", 3, 0.8, time.Second, 1, tester.MaxSpeedUploadBytes + 1},
+		{"concurrency zero", 0, 3, 0.8, time.Second, 1, 1},
+		{"concurrency negative", -1, 3, 0.8, time.Second, 1, 1},
+		{"concurrency above max", tester.MaxConcurrency + 1, 3, 0.8, time.Second, 1, 1},
+		{"attempts zero", 200, 0, 0.8, time.Second, 1, 1},
+		{"attempts too many", 200, 11, 0.8, time.Second, 1, 1},
+		{"min-success zero", 200, 3, 0, time.Second, 1, 1},
+		{"min-success above one", 200, 3, 1.1, time.Second, 1, 1},
+		{"speed timeout zero", 200, 3, 0.8, 0, 1, 1},
+		{"download size zero", 200, 3, 0.8, time.Second, 0, 1},
+		{"download size above max", 200, 3, 0.8, time.Second, tester.MaxSpeedDownloadBytes + 1, 1},
+		{"upload size negative", 200, 3, 0.8, time.Second, 1, -1},
+		{"upload size above max", 200, 3, 0.8, time.Second, 1, tester.MaxSpeedUploadBytes + 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := validateTestFlags(tc.attempts, tc.minSuccess, tc.speedTimeout, tc.downBytes, tc.upBytes); err == nil {
+			if err := validateTestFlags(tc.concurrency, tc.attempts, tc.minSuccess, tc.speedTimeout, tc.downBytes, tc.upBytes); err == nil {
 				t.Fatalf("expected error for case %q", tc.name)
 			}
 		})

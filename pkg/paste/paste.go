@@ -35,14 +35,27 @@ const dpasteEndpoint = "https://dpaste.org/api/"
 // whole reply is expected to be the link itself.
 const maxResponseBytes = 4096
 
-// Prompt is the question asked once the results file has been saved. The
-// default answer is "no": only an explicit yes publishes the file.
-const Prompt = "Upload the saved results to a paste service and get a shareable link? [y/N]: "
+// Prompt is the question asked once the results file has been saved when the
+// default service is used. It names the built-in fallback services because the
+// file may be uploaded to any of them. The default answer is "no": only an
+// explicit yes publishes the file.
+const Prompt = "Upload results to paste.rs (fallback: paste.c-net.org, dpaste.org)? [y/N]: "
 
 // RetryPrompt is the question asked when an upload attempt failed. Like Prompt
 // it defaults to "no", so a failed run never loops unless the user asks for
 // another attempt explicitly.
 const RetryPrompt = "Upload failed. Retry uploading? [y/N]: "
+
+// PromptFor returns the upload question for endpoint. The default endpoint
+// gets the built-in fallbacks and is asked about with Prompt; a custom endpoint
+// is used alone and is named in the question instead.
+func PromptFor(endpoint string) string {
+	trimmed := strings.TrimSpace(endpoint)
+	if trimmed == "" || trimmed == DefaultEndpoint {
+		return Prompt
+	}
+	return fmt.Sprintf("Upload results to %s? [y/N]: ", trimmed)
+}
 
 // IsAffirmative reports whether an answer to Prompt means yes. The check is
 // case-insensitive and whitespace-tolerant, so y, Y, yes, YES and Yes all

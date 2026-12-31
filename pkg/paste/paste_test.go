@@ -148,6 +148,27 @@ func TestIsAffirmative(t *testing.T) {
 	}
 }
 
+// The default upload question must disclose every service that can receive the
+// file, including the automatic fallbacks; a custom endpoint gets its own
+// question naming only that endpoint because it has no fallbacks.
+func TestPromptFor(t *testing.T) {
+	if got := PromptFor(""); got != Prompt {
+		t.Errorf("PromptFor(\"\") = %q, want the default prompt %q", got, Prompt)
+	}
+	if got := PromptFor(DefaultEndpoint); got != Prompt {
+		t.Errorf("PromptFor(DefaultEndpoint) = %q, want the default prompt %q", got, Prompt)
+	}
+	for _, want := range []string{"paste.rs", "paste.c-net.org", "dpaste.org"} {
+		if !strings.Contains(Prompt, want) {
+			t.Errorf("default prompt must name %s so fallback uploads are disclosed: %q", want, Prompt)
+		}
+	}
+	custom := "https://paste.example/upload"
+	if got := PromptFor(custom); !strings.Contains(got, custom) || strings.Contains(got, "dpaste.org") {
+		t.Errorf("custom endpoint prompt = %q, want it to name only %q", got, custom)
+	}
+}
+
 func TestPromptsAreDistinctAndNonEmpty(t *testing.T) {
 	if strings.TrimSpace(Prompt) == "" || strings.TrimSpace(RetryPrompt) == "" {
 		t.Fatal("both the initial and the retry prompt must be non-empty")
