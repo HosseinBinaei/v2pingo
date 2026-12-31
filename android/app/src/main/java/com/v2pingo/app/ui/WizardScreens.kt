@@ -3,9 +3,13 @@ package com.v2pingo.app.ui
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.annotation.StringRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -75,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.v2pingo.app.AppState
+import com.v2pingo.app.HealthyResult
 import com.v2pingo.app.PreviewType
 import com.v2pingo.app.R
 import com.v2pingo.app.UiState
@@ -467,7 +473,7 @@ internal fun SettingsSheet(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun TypesScreen(state: UiState) {
+internal fun TypesScreen(state: UiState) {
     val preview = state.preview
     val types = preview?.types.orEmpty()
     val selectedCount = types.filter { it.type in state.selectedTypes }.sumOf { it.count }
@@ -661,6 +667,50 @@ private fun TypeRow(item: PreviewType, selected: Boolean, modifier: Modifier = M
     }
 }
 
+// LiveResultCard shows a healthy node as it arrives while a test is running.
+@Composable
+private fun LiveResultCard(item: HealthyResult, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, appColors.hairline),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(shape = RoundedCornerShape(12.dp), color = appColors.successSoft, contentColor = appColors.onSuccessSoft) {
+                Box(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        "${item.latencyMs} ms",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    item.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${item.protocol.uppercase()} · ${item.endpoint}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 @StringRes
 private fun phaseLabel(phase: String): Int = when (phase) {
     "testing" -> R.string.phase_testing
@@ -671,7 +721,7 @@ private fun phaseLabel(phase: String): Int = when (phase) {
 }
 
 @Composable
-private fun RunningScreen(state: UiState) {
+internal fun RunningScreen(state: UiState) {
     val view = LocalView.current
     DisposableEffect(Unit) {
         view.keepScreenOn = true
@@ -894,7 +944,7 @@ private fun RunningScreen(state: UiState) {
                         contentPadding = PaddingValues(bottom = 8.dp),
                     ) {
                         items(state.results.asReversed(), key = { it.index }) { item ->
-                            ResultCard(item, Modifier.animateItem())
+                            LiveResultCard(item, Modifier.animateItem())
                         }
                     }
                 }

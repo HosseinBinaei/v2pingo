@@ -127,7 +127,14 @@ private fun MainShell() {
     }
     val connect = rememberVpnConnector()
     var showSettings by rememberSaveable { mutableStateOf(false) }
-    val tab = if (state.screen == Screen.HOME) Screen.HOME else Screen.SERVERS
+    // Keep the last tab while the wizard is open so the outgoing shell does
+    // not flash the other tab during the transition.
+    var lastTab by rememberSaveable { mutableStateOf(Screen.HOME) }
+    val currentScreen = state.screen
+    val tab = if (currentScreen == Screen.HOME || currentScreen == Screen.SERVERS) currentScreen else lastTab
+    LaunchedEffect(currentScreen) {
+        if (currentScreen == Screen.HOME || currentScreen == Screen.SERVERS) lastTab = currentScreen
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
