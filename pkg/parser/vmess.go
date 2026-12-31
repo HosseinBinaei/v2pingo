@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -27,6 +28,7 @@ type vmessJSON struct {
 	Path string `json:"path"`
 	TLS  string `json:"tls"`
 	SNI  string `json:"sni"`
+	Scy  string `json:"scy"`
 }
 
 func decodeBase64(s string) ([]byte, error) {
@@ -50,20 +52,28 @@ func decodeBase64(s string) ([]byte, error) {
 }
 
 func parsePortVal(val any) (uint16, error) {
+	var port int64
 	switch v := val.(type) {
 	case float64:
-		return uint16(v), nil
+		if v != math.Trunc(v) {
+			return 0, fmt.Errorf("invalid port format: %v", val)
+		}
+		port = int64(v)
 	case string:
-		p, err := strconv.ParseUint(v, 10, 16)
+		p, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
 		if err != nil {
 			return 0, err
 		}
-		return uint16(p), nil
+		port = p
 	case int:
-		return uint16(v), nil
+		port = int64(v)
 	default:
 		return 0, fmt.Errorf("invalid port format: %v", val)
 	}
+	if port < 1 || port > 65535 {
+		return 0, fmt.Errorf("port out of range: %v", val)
+	}
+	return uint16(port), nil
 }
 
 func parseAidVal(val any) int {
@@ -158,13 +168,18 @@ func parseVMess(rawLink string, index int) (*types.ProxyConfig, error) {
 		}
 	}
 
+	security := strings.ToLower(strings.TrimSpace(vObj.Scy))
+	if security == "" {
+		security = "auto"
+	}
+
 	vmessOpt := option.VMessOutboundOptions{
 		ServerOptions: option.ServerOptions{
 			Server:     vObj.Add,
 			ServerPort: port,
 		},
 		UUID:      vObj.Id,
-		Security:  "auto",
+		Security:  security,
 		AlterId:   aid,
 		Transport: transportOpt,
 	}

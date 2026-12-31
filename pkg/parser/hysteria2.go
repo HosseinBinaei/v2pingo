@@ -85,13 +85,11 @@ func parseHysteria2(rawLink string, index int) (*types.ProxyConfig, error) {
 		Insecure:   parseBoolFlag(query.Get("insecure")),
 	}
 	if pin := query.Get("pinSHA256"); pin != "" {
-		if digest, ok := decodeSHA256(pin); ok {
-			tlsOptions.CertificatePublicKeySHA256 = badoption.Listable[[]byte]{digest}
-		} else {
-			// Some providers ship an unreadable certificate fingerprint, which can
-			// not be verified against a public CA.
-			tlsOptions.Insecure = true
+		digest, ok := decodeSHA256(pin)
+		if !ok {
+			return nil, fmt.Errorf("invalid pinSHA256 in Hysteria2 link")
 		}
+		tlsOptions.CertificatePublicKeySHA256 = badoption.Listable[[]byte]{digest}
 	}
 
 	obfs, err := parseHysteria2Obfs(query.Get("obfs"), query.Get("obfs-password"))

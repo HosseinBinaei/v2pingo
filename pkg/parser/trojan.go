@@ -39,6 +39,9 @@ func parseTrojan(rawLink string, index int) (*types.ProxyConfig, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid port %q in Trojan URL: %w", portStr, err)
 	}
+	if portNum == 0 {
+		return nil, fmt.Errorf("invalid port %q in Trojan URL", portStr)
+	}
 	port := uint16(portNum)
 
 	q := u.Query()
